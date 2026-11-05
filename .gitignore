@@ -141,7 +141,10 @@ upload_certificate.pem
 # Ruby/Fastlane
 Gemfile
 Gemfile.lock
-android/fastlane/
+# Fastlane: se versionan Fastfile/Appfile/metadata; nunca la llave ni reportes
+android/fastlane/key.json
+android/fastlane/report.xml
+android/fastlane/.bundle/
 
 # Local test scripts
 test_*.sh

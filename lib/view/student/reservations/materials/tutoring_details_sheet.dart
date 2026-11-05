@@ -62,16 +62,33 @@ class _TutoringDetailsSheetState extends State<TutoringDetailsSheet> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<String?> _resolveToken() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    final token = auth.token;
-    if (token == null) return;
+    if (auth.token != null && auth.token!.isNotEmpty) {
+      return auth.token;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('token');
+    return (saved != null && saved.isNotEmpty) ? saved : null;
+  }
+
+  Future<void> _load() async {
+    final token = await _resolveToken();
+    if (token == null) {
+      if (mounted) {
+        setState(() {
+          _attachments = [];
+          _loading = false;
+        });
+      }
+      return;
+    }
 
     final result = await getBookingAttachments(token, widget.bookingId);
     final data = result['data'] is List ? result['data'] as List : <dynamic>[];
     final parsed = data
-        .whereType<Map<String, dynamic>>()
-        .map(AttachmentDisplay.fromMap)
+        .whereType<Map>()
+        .map((m) => AttachmentDisplay.fromMap(Map<String, dynamic>.from(m)))
         .toList();
 
     if (!mounted) return;
@@ -82,9 +99,8 @@ class _TutoringDetailsSheetState extends State<TutoringDetailsSheet> {
   }
 
   Future<void> _openAttachSheet({AttachmentDisplay? existing}) async {
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final token = auth.token;
-    if (token == null) return;
+    final token = await _resolveToken();
+    if (token == null || !mounted) return;
 
     final uploaded = await showModalBottomSheet<bool>(
       context: context,
@@ -104,11 +120,10 @@ class _TutoringDetailsSheetState extends State<TutoringDetailsSheet> {
     }
   }
 
-Future<void> _download(AttachmentDisplay att) async {
+  Future<void> _download(AttachmentDisplay att) async {
     final l10n = AppLocalizations.of(context)!;
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final token = auth.token;
-    if (token == null) return;
+    final token = await _resolveToken();
+    if (token == null || !mounted) return;
 
     final prefs = await SharedPreferences.getInstance();
     final downloadedMap =
@@ -179,9 +194,8 @@ Future<void> _download(AttachmentDisplay att) async {
 
   Future<void> _openAttachment(AttachmentDisplay att) async {
     final l10n = AppLocalizations.of(context)!;
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final token = auth.token;
-    if (token == null) return;
+    final token = await _resolveToken();
+    if (token == null || !mounted) return;
 
     final prefs = await SharedPreferences.getInstance();
     final downloadedMap =
@@ -325,9 +339,8 @@ Future<void> _download(AttachmentDisplay att) async {
     );
     if (confirmed != true || !mounted) return;
 
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final token = auth.token;
-    if (token == null) return;
+    final token = await _resolveToken();
+    if (token == null || !mounted) return;
 
     setState(() => _busy = true);
     final result = await deleteAttachment(token, att.id);
@@ -364,11 +377,31 @@ Future<void> _download(AttachmentDisplay att) async {
     final date = widget.date;
     if (date == null) return false;
     try {
-      final parts = widget.startTime.split(':');
-      final hour = parts.isNotEmpty ? int.parse(parts[0]) : 0;
-      final minute = parts.length > 1 ? int.parse(parts[1]) : 0;
-      final sessionEnd = DateTime(date.year, date.month, date.day, hour, minute)
-          .add(const Duration(minutes: 20));
+      DateTime? sessionEnd;
+      if (widget.endTime.trim().isNotEmpty) {
+        final endParts = widget.endTime.trim().split(':');
+        if (endParts.length >= 2) {
+          final endHour = int.tryParse(endParts[0]);
+          final endMinute = int.tryParse(endParts[1]);
+          if (endHour != null && endMinute != null) {
+            sessionEnd =
+                DateTime(date.year, date.month, date.day, endHour, endMinute);
+          }
+        }
+      }
+      if (sessionEnd == null && widget.startTime.trim().isNotEmpty) {
+        final parts = widget.startTime.trim().split(':');
+        if (parts.length >= 2) {
+          final hour = int.tryParse(parts[0]);
+          final minute = int.tryParse(parts[1]);
+          if (hour != null && minute != null) {
+            sessionEnd =
+                DateTime(date.year, date.month, date.day, hour, minute)
+                    .add(const Duration(minutes: 20));
+          }
+        }
+      }
+      sessionEnd ??= date.add(const Duration(minutes: 20));
       return sessionEnd.isBefore(DateTime.now());
     } catch (_) {
       return false;

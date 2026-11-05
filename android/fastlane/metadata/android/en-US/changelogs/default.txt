@@ -1,0 +1,5 @@
+• Redesigned booking experience with a modern layout and easier subject selection.
+• Improved Instant Tutoring: real-time requests with live countdown and quick access to your class.
+• You can now attach and manage study materials directly in your sessions.
+• Visual improvements to tutor profiles and faster search experience.
+• Stability fixes and overall performance enhancements.

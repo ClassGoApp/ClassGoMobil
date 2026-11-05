@@ -2,7 +2,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/view/student/favorite_tutor/favorite_tutors_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_projects/view/detailPage/detail_screen.dart';
 
 // ESTE SERVICIO NO SE USA EN NINGUN LADO, VERIFICAR Y ELIMINAR
 

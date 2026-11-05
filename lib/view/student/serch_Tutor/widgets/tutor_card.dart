@@ -302,39 +302,53 @@ class _TutorCardState extends State<TutorCard> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: ElevatedButton(
-                    onPressed: widget.onAcceptPressed,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brandOrange,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.0),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFB8500), Color(0xFFFF6B00)],
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 12.0),
-                      elevation: 0,
+                      borderRadius: BorderRadius.circular(12.0),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          widget.showStartButton
-                              ? Icons.play_circle_fill
-                              : Icons.calendar_today,
-                          color: Colors.white,
-                          size: 18,
+                    child: ElevatedButton(
+                      onPressed: widget.onAcceptPressed,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.0),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          widget.showStartButton
-                              ? widget.l10n.start
-                              : widget.l10n.schedule,
-                          style: TextStyle(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 12.0, horizontal: 8.0),
+                        elevation: 0,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.bolt_rounded,
                             color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15,
+                            size: 19,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'en'
+                                  ? 'Tutor now'
+                                  : 'Tutoría ahora',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

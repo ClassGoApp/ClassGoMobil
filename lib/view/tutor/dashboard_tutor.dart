@@ -783,8 +783,14 @@ class _DashboardTutorState extends State<DashboardTutor>
                 currentIndex: _currentIndex,
                 onTap: (index) {
                   setState(() => _currentIndex = index);
-                  // lógica de navegación real:
-                  // if (index == 1) Navigator.pushNamed...
+
+                  // El estado de Google Calendar es compartido con la web:
+                  // al abrir Perfil se revalida para reflejar cambios hechos
+                  // desde el navegador.
+                  if (index == 3) {
+                    Provider.of<AuthProvider>(context, listen: false)
+                        .refreshCalendarStatus(force: true);
+                  }
                   print("Navegar a tab: $index");
                 },
               ))

@@ -6,6 +6,7 @@ import 'package:flutter_projects/provider/onboarding_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
+import 'package:flutter_projects/view/tutor/onboarding/widgets/google_calendar_button.dart';
 import 'package:image_picker/image_picker.dart';
 
 class StepTwoPersonal extends StatefulWidget {
@@ -358,6 +359,10 @@ class _StepTwoPersonalState extends State<StepTwoPersonal> {
               }
             },
           ),
+
+          const SizedBox(height: 12),
+          const GoogleCalendarButton(),
+          const SizedBox(height: 8),
         ],
       ),
     );

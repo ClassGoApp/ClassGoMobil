@@ -320,6 +320,72 @@ abstract class AppLocalizations {
   /// **'My Calendar'**
   String get calendarTitle;
 
+  /// No description provided for @googleCalendarTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Calendar'**
+  String get googleCalendarTitle;
+
+  /// No description provided for @googleCalendarConnectSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect your calendar to sync your tutoring sessions'**
+  String get googleCalendarConnectSubtitle;
+
+  /// No description provided for @googleCalendarConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get googleCalendarConnected;
+
+  /// No description provided for @googleCalendarNotConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected'**
+  String get googleCalendarNotConnected;
+
+  /// No description provided for @googleCalendarConnectButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get googleCalendarConnectButton;
+
+  /// No description provided for @googleCalendarDisconnectButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get googleCalendarDisconnectButton;
+
+  /// No description provided for @googleCalendarConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting...'**
+  String get googleCalendarConnecting;
+
+  /// No description provided for @googleCalendarBrowserHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete the connection in your browser and come back to the app'**
+  String get googleCalendarBrowserHint;
+
+  /// No description provided for @googleCalendarError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect to Google Calendar'**
+  String get googleCalendarError;
+
+  /// No description provided for @googleCalendarDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Calendar disconnected'**
+  String get googleCalendarDisconnected;
+
+  /// No description provided for @googleCalendarRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect your Google Calendar to continue'**
+  String get googleCalendarRequired;
+
   /// No description provided for @historyTitle.
   ///
   /// In en, this message translates to:

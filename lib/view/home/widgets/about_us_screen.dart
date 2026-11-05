@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
@@ -10,9 +14,10 @@ class TeamMember {
   final String fullName;
   final String role;
   final int order;
-  final String platform;
+  final String? platform;
   final String? platformLink;
   final String? photo;
+  final String? photoBase64;
 
   TeamMember({
     required this.id,
@@ -21,22 +26,42 @@ class TeamMember {
     required this.fullName,
     required this.role,
     required this.order,
-    required this.platform,
+    this.platform,
     this.platformLink,
     this.photo,
+    this.photoBase64,
   });
 
   factory TeamMember.fromJson(Map<String, dynamic> json) {
+    final String parsedName = (json['name'] ?? '').toString().trim();
+    final String parsedLastName = (json['last_name'] ?? '').toString().trim();
+    final String rawFullName = (json['full_name'] ?? '').toString().trim();
+    final String computedFullName = rawFullName.isNotEmpty
+        ? rawFullName
+        : '$parsedName $parsedLastName'.trim();
+
+    final String? rawPlatform = json['platform']?.toString().trim();
+    final String? rawPlatformLink = json['platform_link']?.toString().trim();
+    final String? rawPhoto = json['photo']?.toString().trim();
+    final String? rawPhotoBase64 = json['photo_base64']?.toString().trim();
+
     return TeamMember(
-      id: json['id'],
-      name: json['name'],
-      lastName: json['last_name'],
-      fullName: json['full_name'],
-      role: json['role'],
-      order: json['order'],
-      platform: json['platform'],
-      platformLink: json['platform_link'],
-      photo: json['photo'],
+      id: int.tryParse(json['id']?.toString() ?? '') ?? 0,
+      name: parsedName,
+      lastName: parsedLastName,
+      fullName: computedFullName,
+      role: (json['role'] ?? '').toString().trim(),
+      order: int.tryParse(json['order']?.toString() ?? '') ?? 1,
+      platform: (rawPlatform != null && rawPlatform.isNotEmpty)
+          ? rawPlatform
+          : null,
+      platformLink: (rawPlatformLink != null && rawPlatformLink.isNotEmpty)
+          ? rawPlatformLink
+          : null,
+      photo: (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+      photoBase64: (rawPhotoBase64 != null && rawPhotoBase64.isNotEmpty)
+          ? rawPhotoBase64
+          : null,
     );
   }
 }
@@ -60,6 +85,16 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
     _teamFuture = getTeamMembers();
   }
 
+  Future<void> _refreshTeam() async {
+    final future = getTeamMembers();
+    setState(() {
+      _teamFuture = future;
+    });
+    try {
+      await future;
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -78,10 +113,15 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      body: RefreshIndicator(
+        color: const Color(0xFFFB8500),
+        onRefresh: _refreshTeam,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: ClampingScrollPhysics(),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -282,29 +322,46 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
 
                   final team = snapshot.data!;
                   final sortedTeam = List<TeamMember>.from(team)
-                    ..sort((a, b) => a.order.compareTo(b.order));
+                    ..sort((a, b) {
+                      final orderCmp = a.order.compareTo(b.order);
+                      if (orderCmp != 0) return orderCmp;
+                      return a.id.compareTo(b.id);
+                    });
 
-                  final ceo = sortedTeam.isNotEmpty ? sortedTeam[0] : null;
-                  final po = sortedTeam.length > 1 ? sortedTeam[1] : null;
-                  final coordinators = sortedTeam.length > 2
-                      ? sortedTeam.sublist(2)
-                      : <TeamMember>[];
+                  // Respetamos el campo `order` definido desde el panel Admin en Web:
+                  // - order == 1: Nivel principal (_TeamCardHero)
+                  // - order == 2: Segundo nivel (_TeamCardListStyle)
+                  // - order >= 3 (o cualquier otro): Grid de equipo (_TeamCardGridStyle)
+                  final level1Members =
+                      sortedTeam.where((m) => m.order == 1).toList();
+                  final level2Members =
+                      sortedTeam.where((m) => m.order == 2).toList();
+                  final gridMembers = sortedTeam
+                      .where((m) => m.order != 1 && m.order != 2)
+                      .toList();
 
                   return Column(
                     children: [
-                      if (ceo != null)
+                      for (int i = 0; i < level1Members.length; i++) ...[
                         _TeamCardHero(
-                            member: ceo,
+                            member: level1Members[i],
                             titleFont: _titleFont,
                             bodyFont: _bodyFont),
-                      const SizedBox(height: 20),
-                      if (po != null)
+                        if (i < level1Members.length - 1 ||
+                            level2Members.isNotEmpty ||
+                            gridMembers.isNotEmpty)
+                          const SizedBox(height: 20),
+                      ],
+                      for (int i = 0; i < level2Members.length; i++) ...[
                         _TeamCardListStyle(
-                            member: po,
+                            member: level2Members[i],
                             titleFont: _titleFont,
                             bodyFont: _bodyFont),
-                      const SizedBox(height: 20),
-                      if (coordinators.isNotEmpty)
+                        if (i < level2Members.length - 1 ||
+                            gridMembers.isNotEmpty)
+                          const SizedBox(height: 20),
+                      ],
+                      if (gridMembers.isNotEmpty)
                         GridView.builder(
                           physics: const NeverScrollableScrollPhysics(),
                           shrinkWrap: true,
@@ -315,10 +372,10 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                             mainAxisSpacing: 16,
                             childAspectRatio: 0.82,
                           ),
-                          itemCount: coordinators.length,
+                          itemCount: gridMembers.length,
                           itemBuilder: (context, index) {
                             return _TeamCardGridStyle(
-                                member: coordinators[index],
+                                member: gridMembers[index],
                                 titleFont: _titleFont,
                                 bodyFont: _bodyFont);
                           },
@@ -331,6 +388,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -415,17 +473,96 @@ class _MemberAvatar extends StatelessWidget {
   final TeamMember member;
   final double radius;
   final double fontSize;
-  // TODO: Cambiar de vuelta a Image.network(member.photo) cuando el backend esté listo
+
+  static const String _defaultAvatarAsset = 'assets/images/default_avatar.png';
+
+  // Respaldo local (hardcoded) en caso de que no cargue la imagen del servidor o Base64
   static const Map<String, String> memberImageMap = {
-    'Gabriel': 'assets/images/home/team/Gabriel.jpeg',
-    'Jhonny': 'assets/images/home/team/Jhonny.webp',
-    'Oscar': 'assets/images/home/team/Oscar.png',
-    'Mireya': 'assets/images/home/team/Mireya.png',
-    'Sebastian': 'assets/images/home/team/Sebastian.png',
+    'gabriel': 'assets/images/home/team/Gabriel.jpeg',
+    'jhonny': 'assets/images/home/team/Jhonny.webp',
+    'oscar': 'assets/images/home/team/Oscar.png',
+    'mireya': 'assets/images/home/team/Mireya.png',
+    'sebastian': 'assets/images/home/team/Sebastian.png',
   };
 
   const _MemberAvatar(
       {required this.member, required this.radius, required this.fontSize});
+
+  String _normalizeKey(String value) {
+    return value
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[áàäâ]'), 'a')
+        .replaceAll(RegExp(r'[éèëê]'), 'e')
+        .replaceAll(RegExp(r'[íìïî]'), 'i')
+        .replaceAll(RegExp(r'[óòöô]'), 'o')
+        .replaceAll(RegExp(r'[úùüû]'), 'u')
+        .replaceAll(RegExp(r'[ñ]'), 'n');
+  }
+
+  String? _findHardcodedAsset() {
+    final normalizedName = _normalizeKey(member.name);
+    final normalizedFull = _normalizeKey(member.fullName);
+
+    if (memberImageMap.containsKey(normalizedName)) {
+      return memberImageMap[normalizedName];
+    }
+    for (final entry in memberImageMap.entries) {
+      if (normalizedName.contains(entry.key) ||
+          normalizedFull.contains(entry.key)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  String? _resolveServerUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) return null;
+    final trimmed = rawUrl.trim();
+    if (trimmed.startsWith('data:image')) return trimmed;
+
+    try {
+      final apiUri = Uri.parse(baseUrl);
+      final origin =
+          '${apiUri.scheme}://${apiUri.host}${apiUri.hasPort ? ':${apiUri.port}' : ''}';
+
+      if (trimmed.startsWith('/')) {
+        return Uri.encodeFull('$origin$trimmed');
+      }
+      if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+        final clean = trimmed.startsWith('storage/')
+            ? trimmed
+            : 'storage/$trimmed';
+        return Uri.encodeFull('$origin/$clean');
+      }
+
+      final parsed = Uri.parse(trimmed);
+      if (parsed.host == 'localhost' || parsed.host == '127.0.0.1') {
+        final replaced = parsed.replace(
+          scheme: apiUri.scheme,
+          host: apiUri.host,
+          port: apiUri.hasPort ? apiUri.port : null,
+        );
+        return replaced.toString();
+      }
+      return Uri.encodeFull(trimmed);
+    } catch (_) {
+      return Uri.encodeFull(trimmed);
+    }
+  }
+
+  Uint8List? _decodeBase64Image(String dataUriOrBase64) {
+    try {
+      final clean = dataUriOrBase64.contains(',')
+          ? dataUriOrBase64.split(',').last.trim()
+          : dataUriOrBase64.trim();
+      if (clean.isEmpty) return null;
+      return base64Decode(clean);
+    } catch (e) {
+      debugPrint('Error decodificando imagen Base64 de ${member.name}: $e');
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -442,25 +579,98 @@ class _MemberAvatar extends StatelessWidget {
   }
 
   Widget _buildAvatarImage() {
-    // Obtener imagen local mapeada por nombre del miembro
-    final String? localImage = memberImageMap[member.name];
+    // 1. Intentar con imagen Base64 del servidor (si viene en photoBase64 o en photo)
+    final String? base64Source =
+        (member.photoBase64 != null && member.photoBase64!.isNotEmpty)
+            ? member.photoBase64
+            : (member.photo != null && member.photo!.startsWith('data:image')
+                ? member.photo
+                : null);
+
+    if (base64Source != null) {
+      final bytes = _decodeBase64Image(base64Source);
+      if (bytes != null) {
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          width: radius * 2,
+          height: radius * 2,
+          errorBuilder: (context, error, stackTrace) {
+            // Si falla el Base64, intentar URL de red o fallback local
+            return _buildNetworkOrFallbackImage();
+          },
+        );
+      }
+    }
+
+    // 2. Intentar con URL de red del servidor, y si falla usar fallback local o default
+    return _buildNetworkOrFallbackImage();
+  }
+
+  Widget _buildNetworkOrFallbackImage() {
+    final String? resolvedUrl = _resolveServerUrl(member.photo);
+
+    if (resolvedUrl != null &&
+        (resolvedUrl.startsWith('http://') ||
+            resolvedUrl.startsWith('https://'))) {
+      return CachedNetworkImage(
+        imageUrl: resolvedUrl,
+        fit: BoxFit.cover,
+        width: radius * 2,
+        height: radius * 2,
+        placeholder: (context, url) => Center(
+          child: SizedBox(
+            width: radius * 0.6,
+            height: radius * 0.6,
+            child: const CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Color(0xFF219EBC),
+            ),
+          ),
+        ),
+        errorWidget: (context, url, error) {
+          debugPrint('Error cargando imagen del servidor ($resolvedUrl): $error');
+          return _buildLocalOrDefaultFallback();
+        },
+      );
+    }
+
+    return _buildLocalOrDefaultFallback();
+  }
+
+  /// Respaldo: 1) Imagen hardcodeada si coincide el nombre, 2) Imagen por defecto, 3) Iniciales
+  Widget _buildLocalOrDefaultFallback() {
+    final String? localImage = _findHardcodedAsset();
 
     if (localImage != null) {
       return Image.asset(
         localImage,
         fit: BoxFit.cover,
+        width: radius * 2,
+        height: radius * 2,
         errorBuilder: (context, error, stackTrace) {
           debugPrint('Error cargando imagen local: $localImage - $error');
-          return _buildInitials();
+          return _buildDefaultAvatar();
         },
       );
     }
 
-    // Si no hay mapeo, mostrar iniciales
-    return _buildInitials();
+    return _buildDefaultAvatar();
   }
 
-  /// Muestra las iniciales del nombre como fallback
+  Widget _buildDefaultAvatar() {
+    return Image.asset(
+      _defaultAvatarAsset,
+      fit: BoxFit.cover,
+      width: radius * 2,
+      height: radius * 2,
+      errorBuilder: (context, error, stackTrace) {
+        return _buildInitials();
+      },
+    );
+  }
+
+  /// Muestra las iniciales del nombre como último recurso para que nunca dé error
   Widget _buildInitials() {
     return Center(
       child: Text(
@@ -716,6 +926,10 @@ void _showMemberModal(BuildContext context, TeamMember member, String titleFont,
     String bodyFont) {
   final bool hasLink =
       member.platformLink != null && member.platformLink!.isNotEmpty;
+  final String platformLabel =
+      (member.platform != null && member.platform!.isNotEmpty)
+          ? '${member.platform![0].toUpperCase()}${member.platform!.substring(1)}'
+          : 'Red Social';
 
   showModalBottomSheet(
     context: context,
@@ -771,7 +985,7 @@ void _showMemberModal(BuildContext context, TeamMember member, String titleFont,
                     color: hasLink ? Colors.white : Colors.grey.shade500),
                 label: Text(
                   hasLink
-                      ? "Perfil en ${member.platform}"
+                      ? "Perfil en $platformLabel"
                       : "Sin enlace configurado",
                   style: TextStyle(
                       fontFamily: titleFont,

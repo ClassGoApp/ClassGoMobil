@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/widgets/radar_search_screen.dart';
+import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
 import 'package:flutter_projects/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -75,10 +76,23 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
 
     if (_activeBatch != null && mounted) {
       final subjectId = _activeBatch!['subject_id'].toString();
-      final subjectName = _getSubjectNameFromId(subjectId);
+      final savedSubName = _activeBatch!['direct_subject_name']?.toString();
+      final subjectName = (savedSubName != null && savedSubName.isNotEmpty)
+          ? savedSubName
+          : _getSubjectNameFromId(subjectId);
+      final rawSeconds = _activeBatch!['seconds_left'];
+      final int secondsToPass = (rawSeconds is num) ? rawSeconds.toInt() : 300;
 
       _navegarAlRadar(
-          subjectName, subjectId, _activeBatch!['seconds_left'] ?? 300);
+        subjectName,
+        subjectId,
+        secondsToPass,
+        isRecovered: true,
+        initialBatchId: _activeBatch!['batch_id']?.toString(),
+        isDirect: _activeBatch!['is_direct'] == true,
+        tutorId: _activeBatch!['direct_tutor_id'] as int?,
+        tutorName: _activeBatch!['direct_tutor_name']?.toString(),
+      );
     }
   }
 
@@ -92,8 +106,30 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
 
       final result = await checkActiveBatch(token);
       if (result['active'] == true) {
+        final String currentBatchId =
+            (result['batch_id'] ?? result['id'] ?? '').toString();
+        final String savedDirectBatchId =
+            prefs.getString('active_direct_batch_id') ?? '';
+        final bool isDirect = result['target_tutor_id'] != null ||
+            (currentBatchId.isNotEmpty &&
+                currentBatchId == savedDirectBatchId);
+        if (isDirect) {
+          result['is_direct'] = true;
+          result['direct_tutor_id'] = result['target_tutor_id'] is int
+              ? result['target_tutor_id'] as int
+              : (int.tryParse(result['target_tutor_id']?.toString() ?? '') ??
+                  prefs.getInt('active_direct_tutor_id'));
+          result['direct_tutor_name'] = result['tutor_name']?.toString() ??
+              prefs.getString('active_direct_tutor_name');
+          result['direct_subject_name'] =
+              prefs.getString('active_direct_subject_name');
+        }
         _activeBatch = result;
       } else {
+        await prefs.remove('active_direct_batch_id');
+        await prefs.remove('active_direct_tutor_id');
+        await prefs.remove('active_direct_tutor_name');
+        await prefs.remove('active_direct_subject_name');
         _activeBatch = null;
       }
     } catch (e) {
@@ -133,8 +169,12 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
     return "Tutoría Activa";
   }
 
-  void _confirmarYNavegarAlRadar(
-      BuildContext context, String materiaName, String materiaId) {
+  Future<void> _confirmarYNavegarAlRadar(
+      BuildContext context, String materiaName, String materiaId) async {
+    final hasConflict =
+        await ActiveInstantTutoringCard.checkAndShowActiveSessionModal(context);
+    if (hasConflict || !context.mounted) return;
+
     final l10n = AppLocalizations.of(context)!;
     showDialog(
       context: context,
@@ -247,20 +287,41 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
 
     if (_activeBatch != null) {
       final activeSubjectId = _activeBatch!['subject_id'].toString();
-      final activeSubjectName = _getSubjectNameFromId(activeSubjectId);
+      final savedSubName = _activeBatch!['direct_subject_name']?.toString();
+      final activeSubjectName =
+          (savedSubName != null && savedSubName.isNotEmpty)
+              ? savedSubName
+              : _getSubjectNameFromId(activeSubjectId);
 
       final rawSeconds = _activeBatch!['seconds_left'];
       final int secondsToPass = (rawSeconds is num) ? rawSeconds.toInt() : 300;
+      final String? activeBatchId = _activeBatch!['batch_id']?.toString();
 
-      _navegarAlRadar(activeSubjectName, activeSubjectId, secondsToPass,
-          isRecovered: true);
+      _navegarAlRadar(
+        activeSubjectName,
+        activeSubjectId,
+        secondsToPass,
+        isRecovered: true,
+        initialBatchId: activeBatchId,
+        isDirect: _activeBatch!['is_direct'] == true,
+        tutorId: _activeBatch!['direct_tutor_id'] as int?,
+        tutorName: _activeBatch!['direct_tutor_name']?.toString(),
+      );
     } else {
       _confirmarYNavegarAlRadar(context, materiaName, materiaId);
     }
   }
 
-  void _navegarAlRadar(String name, String id, int seconds,
-      {bool isRecovered = false}) {
+  void _navegarAlRadar(
+    String name,
+    String id,
+    int seconds, {
+    bool isRecovered = false,
+    String? initialBatchId,
+    bool isDirect = false,
+    int? tutorId,
+    String? tutorName,
+  }) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -269,6 +330,10 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
           subjectId: id,
           timerSeconds: seconds,
           isRecovered: isRecovered,
+          isDirect: isDirect,
+          tutorId: tutorId,
+          tutorName: tutorName,
+          initialBatchId: initialBatchId,
         ),
       ),
     ).then((_) {

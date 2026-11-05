@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_projects/view/tutor/features/home/widgets/solicitud_flexible_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +11,7 @@ import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/instant_tutoring_screen.dart';
 import 'package:flutter_projects/view/student/serch_Tutor/search_tutors_screen.dart';
 import 'package:flutter_projects/view/student/reservations/reservations_screen.dart';
+import 'package:flutter_projects/view/student/reservations/materials/tutoring_details_sheet.dart';
 import 'package:flutter_projects/view/student/reservations/services/reservations_service.dart';
 import 'package:flutter_projects/view/student/widgets/student_bottom_nav.dart';
 import 'package:flutter_projects/view/tutor/dashboard/widgets/dashboard_header.dart';
@@ -25,8 +28,17 @@ import 'package:intl/intl.dart';
 import 'package:flutter_projects/view/components/animated_action_card.dart';
 import 'package:flutter_projects/view/components/pulsing_book_icon.dart';
 import 'package:flutter_projects/view/home/widgets/tutorial_carousel.dart';
+import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
 
 class DashboardStudent extends StatefulWidget {
+  static final ValueNotifier<int> goHomeRefreshNotifier =
+      ValueNotifier<int>(0);
+
+  static void goToHomeAndRefresh() {
+    goHomeRefreshNotifier.value++;
+    ActiveInstantTutoringCard.notifyRefresh();
+  }
+
   @override
   _DashboardStudentState createState() => _DashboardStudentState();
 }
@@ -35,11 +47,14 @@ class _DashboardStudentState extends State<DashboardStudent>
     with WidgetsBindingObserver {
   int _selectedIndex = 0;
   String? profileImageUrl;
+  List<ReservationItem> _allReservations = [];
   List<ReservationItem> _recentReservations = [];
   List<Map<String, dynamic>> _pendingFlexibleRequests = [];
   bool _isLoadingRecentReservations = true;
   DateTime? _targetBookingDate;
   late PageController _pageController;
+  Timer? _liveSessionTimer;
+  int _livePulseTick = 0;
   
   // Variables para el doble tap para salir
   DateTime? _lastBackPressedTime;
@@ -49,7 +64,16 @@ class _DashboardStudentState extends State<DashboardStudent>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    DashboardStudent.goHomeRefreshNotifier.addListener(_onGoHomeRefresh);
     _pageController = PageController(initialPage: _selectedIndex);
+    _liveSessionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_getActiveLiveReservation() != null) {
+        setState(() {
+          _livePulseTick++;
+        });
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final int? userId = authProvider.userId;
@@ -163,9 +187,23 @@ class _DashboardStudentState extends State<DashboardStudent>
 
   @override
   void dispose() {
+    _liveSessionTimer?.cancel();
+    DashboardStudent.goHomeRefreshNotifier.removeListener(_onGoHomeRefresh);
     WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _onGoHomeRefresh() {
+    if (!mounted) return;
+    if (_selectedIndex != 0) {
+      setState(() => _selectedIndex = 0);
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(0);
+      }
+    }
+    _loadRecentReservations();
+    ActiveInstantTutoringCard.notifyRefresh();
   }
 
   @override
@@ -186,6 +224,10 @@ class _DashboardStudentState extends State<DashboardStudent>
   void changeTab(int index) {
     setState(() => _selectedIndex = index);
     _pageController.jumpToPage(index);
+    if (index == 0) {
+      ActiveInstantTutoringCard.notifyRefresh();
+      _loadRecentReservations();
+    }
   }
 
   void _openBookingAgenda(DateTime? date) {
@@ -207,8 +249,7 @@ class _DashboardStudentState extends State<DashboardStudent>
         onPopInvokedWithResult: (didPop, result) async {
           // Si no estamos en Home (índice 0), navegar a Home
           if (_selectedIndex != 0) {
-            setState(() => _selectedIndex = 0);
-            _pageController.jumpToPage(0);
+            changeTab(0);
             return;
           }
           
@@ -353,12 +394,18 @@ class _DashboardStudentState extends State<DashboardStudent>
             showVerified: false,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
         Expanded(
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Tarjeta de recuperación de tutoría activa
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
+                  child: ActiveInstantTutoringCard(),
+                ),
+                const SizedBox(height: 10),
                 if (!hasAcceptedTerms) ...[
                   const SizedBox(height: 5),
                   const Align(
@@ -377,6 +424,7 @@ class _DashboardStudentState extends State<DashboardStudent>
                   ),
                   const SizedBox(height: 10),
                 ],
+                _buildActiveLiveClassCard(),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: _buildQuickActions(l10n, theme),
@@ -403,6 +451,7 @@ class _DashboardStudentState extends State<DashboardStudent>
     if (token == null || userId == null) {
       if (mounted) {
         setState(() {
+          _allReservations = [];
           _recentReservations = [];
           _isLoadingRecentReservations = false;
         });
@@ -415,6 +464,7 @@ class _DashboardStudentState extends State<DashboardStudent>
       if (!mounted) return;
 
       setState(() {
+        _allReservations = reservations;
         _recentReservations = ReservationsService.filterRecentReservations(
           reservations,
           now: DateTime.now(),
@@ -424,11 +474,326 @@ class _DashboardStudentState extends State<DashboardStudent>
     } catch (_) {
       if (mounted) {
         setState(() {
+          _allReservations = [];
           _recentReservations = [];
           _isLoadingRecentReservations = false;
         });
       }
     }
+  }
+
+  bool _isReservationActiveStatus(String rawStatus, {String meetingLink = ''}) {
+    final st = rawStatus.trim().toLowerCase();
+    if (st.isEmpty) return false;
+    if (st.contains('cancel') ||
+        st.contains('rechaz') ||
+        st.contains('reject') ||
+        st.contains('expir') ||
+        st.contains('no_complet') ||
+        st == '0' ||
+        st == '3' ||
+        st == '4') {
+      return false;
+    }
+    if (meetingLink.trim().isNotEmpty &&
+        (st == '2' || st.contains('pendient'))) {
+      return true;
+    }
+    return st == '1' ||
+        st == '6' ||
+        st.contains('aceptad') ||
+        st.contains('activ') ||
+        st.contains('cursand') ||
+        st == 'accepted' ||
+        st == 'active';
+  }
+
+  ReservationItem? _getActiveLiveReservation() {
+    final now = DateTime.now();
+    for (final res in _allReservations) {
+      final start = res.start;
+      if (start == null) continue;
+      if (!_isReservationActiveStatus(res.status,
+          meetingLink: res.meetingLink)) {
+        continue;
+      }
+      final end = res.end ?? start.add(const Duration(minutes: 20));
+      if (!now.isBefore(start) && now.isBefore(end)) {
+        return res;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _launchMeetingUrl(String rawUrl) async {
+    final urlStr = rawUrl.trim().isNotEmpty
+        ? rawUrl.trim()
+        : 'https://meet.google.com/upy-mxim-nrm';
+    final uri = Uri.tryParse(urlStr);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        CustomToast.show(
+          context,
+          'No se pudo abrir el enlace de la reunión',
+          isSuccess: false,
+        );
+      }
+    }
+  }
+
+  void _openReservationDetailsSheet(ReservationItem reservation) {
+    final start = reservation.start;
+    final end = reservation.end ?? start?.add(const Duration(minutes: 20));
+    final startTime = start != null ? DateFormat('HH:mm').format(start) : '';
+    final endTime = end != null ? DateFormat('HH:mm').format(end) : '';
+
+    if (reservation.id == 0) {
+      _openBookingAgenda(reservation.start);
+      return;
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => TutoringDetailsSheet(
+        bookingId: reservation.id,
+        title: reservation.subjectName,
+        subtitle: reservation.tutorName,
+        canUpload: true,
+        canEdit: true,
+        date: start,
+        startTime: startTime,
+        endTime: endTime,
+        status: reservation.status,
+        meetingLink: reservation.meetingLink,
+      ),
+    );
+  }
+
+  Widget _buildActiveLiveClassCard() {
+    final activeRes = _getActiveLiveReservation();
+    if (activeRes == null) {
+      return const SizedBox.shrink();
+    }
+
+    final now = DateTime.now();
+    final start = activeRes.start!;
+    final end = activeRes.end ?? start.add(const Duration(minutes: 20));
+    final remainingSeconds = end.difference(now).inSeconds.clamp(0, 86400);
+    if (remainingSeconds <= 0) {
+      return const SizedBox.shrink();
+    }
+
+    final mins = (remainingSeconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (remainingSeconds % 60).toString().padLeft(2, '0');
+    final timeRange =
+        '${DateFormat('HH:mm').format(start)} - ${DateFormat('HH:mm').format(end)}';
+    final isPulseOn = _livePulseTick % 2 == 0;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF023047), Color(0xFF0F4C75)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF023047).withOpacity(0.28),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => _launchMeetingUrl(activeRes.meetingLink),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      // Badge parpadeante "EN VIVO"
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: const Color(0xFFEF4444).withOpacity(0.6),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedOpacity(
+                              opacity: isPulseOn ? 1.0 : 0.2,
+                              duration: const Duration(milliseconds: 450),
+                              child: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFEF4444),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Text(
+                              'EN VIVO',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.schedule_rounded,
+                              size: 13,
+                              color: Colors.white70,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              timeRange,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      // Contador regresivo en vivo
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFB8500).withOpacity(0.22),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.timer_outlined,
+                              size: 14,
+                              color: Color(0xFFFFB703),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$mins:$secs',
+                              style: const TextStyle(
+                                color: Color(0xFFFFB703),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              activeRes.subjectName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Tutor: ${activeRes.tutorName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      ElevatedButton.icon(
+                        onPressed: () =>
+                            _launchMeetingUrl(activeRes.meetingLink),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryGreen,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          elevation: 0,
+                        ),
+                        icon: const Icon(Icons.videocam_rounded, size: 18),
+                        label: const Text(
+                          'Entrar a Meet',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildQuickActions(AppLocalizations l10n, ThemeData theme) {
@@ -463,7 +828,12 @@ class _DashboardStudentState extends State<DashboardStudent>
                   MaterialPageRoute(
                     builder: (context) => SearchTutorsScreen(),
                   ),
-                );
+                ).then((_) {
+                  if (mounted) {
+                    ActiveInstantTutoringCard.notifyRefresh();
+                    _loadRecentReservations();
+                  }
+                });
               },
             ),
             AnimatedActionCard(
@@ -573,7 +943,12 @@ class _DashboardStudentState extends State<DashboardStudent>
                           MaterialPageRoute(
                             builder: (context) => SearchTutorsScreen(),
                           ),
-                        );
+                        ).then((_) {
+                          if (mounted) {
+                            ActiveInstantTutoringCard.notifyRefresh();
+                            _loadRecentReservations();
+                          }
+                        });
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primaryGreen,
@@ -613,19 +988,33 @@ class _DashboardStudentState extends State<DashboardStudent>
             child: Column(
               children: _recentReservations.map((reservation) {
                 final start = reservation.start;
+                final end = reservation.end ??
+                    (start != null ? start.add(const Duration(minutes: 20)) : null);
                 final formattedDate = start != null
                     ? DateFormat('dd MMM', 'es').format(start)
                     : 'Sin fecha';
+                final startTimeStr =
+                    start != null ? DateFormat('HH:mm').format(start) : '';
+                final endTimeStr =
+                    end != null ? DateFormat('HH:mm').format(end) : '';
+                final timeRangeStr =
+                    (startTimeStr.isNotEmpty && endTimeStr.isNotEmpty)
+                        ? '$startTimeStr - $endTimeStr'
+                        : startTimeStr;
+                final isConfirmed = _isReservationActiveStatus(
+                  reservation.status,
+                  meetingLink: reservation.meetingLink,
+                );
 
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: InkWell(
-                    onTap: () => _openBookingAgenda(reservation.start),
+                    onTap: () => _openReservationDetailsSheet(reservation),
                     borderRadius: BorderRadius.circular(10),
                     child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
                             color: AppColors.primaryGreen.withOpacity(0.12),
                             borderRadius: BorderRadius.circular(10),
@@ -643,6 +1032,8 @@ class _DashboardStudentState extends State<DashboardStudent>
                             children: [
                               Text(
                                 reservation.subjectName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyLarge?.copyWith(
                                   fontWeight: FontWeight.w600,
                                   color: isDark
@@ -650,18 +1041,86 @@ class _DashboardStudentState extends State<DashboardStudent>
                                       : AppColors.blackColor,
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '$formattedDate • ${reservation.status}',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: isDark
-                                      ? Colors.white54
-                                      : AppColors.greyColor,
+                              if (reservation.tutorName.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Tutor: ${reservation.tutorName}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: isDark
+                                        ? Colors.white70
+                                        : AppColors.textLightSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
+                              ],
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.access_time_rounded,
+                                    size: 13,
+                                    color: isDark
+                                        ? Colors.white54
+                                        : AppColors.greyColor,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      timeRangeStr.isNotEmpty
+                                          ? '$formattedDate • $timeRangeStr • ${reservation.status}'
+                                          : '$formattedDate • ${reservation.status}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.bodyMedium?.copyWith(
+                                        fontSize: 12,
+                                        color: isDark
+                                            ? Colors.white54
+                                            : AppColors.greyColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
+                        if (isConfirmed) ...[
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: () =>
+                                _launchMeetingUrl(reservation.meetingLink),
+                            style: TextButton.styleFrom(
+                              backgroundColor:
+                                  AppColors.primaryGreen.withOpacity(0.14),
+                              foregroundColor: AppColors.primaryGreen,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.videocam_rounded, size: 15),
+                            label: const Text(
+                              'Meet',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ] else
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: isDark ? Colors.white38 : AppColors.greyColor,
+                            size: 20,
+                          ),
                       ],
                     ),
                   ),

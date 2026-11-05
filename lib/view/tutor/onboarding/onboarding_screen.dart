@@ -115,6 +115,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         CustomToast.show(context, "Sube tu foto de perfil", isSuccess: false);
         return;
       }
+
+      // Google Calendar es obligatorio en el onboarding del tutor.
+      // Se revalida contra el backend para no bloquear por estado cacheado.
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      await authProvider.refreshCalendarStatus(force: true);
+      if (!authProvider.calendarConnected) {
+        CustomToast.show(context, "Conecta tu Google Calendar para continuar",
+            isSuccess: false);
+        return;
+      }
     }
 
     // Avanzar o Finalizar

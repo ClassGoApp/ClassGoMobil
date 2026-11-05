@@ -4,14 +4,21 @@ import 'package:flutter_projects/view/student/instant_tutoring/widgets/tutor_mod
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/api_structure/config/app_config.dart';
+import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
 
 class RadarController extends ChangeNotifier {
   final String subjectId;
+  final String subjectName;
   final int initialSeconds;
+  final bool isDirect;  // Modo directo vs broadcast
+  final int? tutorId;   // ID del tutor específico
+  final String? tutorName;
+  final String? initialBatchId; // Batch ya creado (ej. desde modal directo o recuperado)
 
   int currentSeconds = 0;
   bool isSearching = true;
   bool isTimeout = false;
+  String? errorMessage;
   List<TutorResponse> acceptedTutors = [];
   String? batchId;
   bool isProcessing = false;
@@ -20,9 +27,40 @@ class RadarController extends ChangeNotifier {
   Timer? _countdownTimer;
   Timer? _pollingTimer;
 
-  RadarController({required this.subjectId, this.initialSeconds = 300}) {
-    currentSeconds = initialSeconds;
+  RadarController({
+    required this.subjectId,
+    this.subjectName = '',
+    this.initialSeconds = 300,
+    this.isDirect = false,
+    this.tutorId,
+    this.tutorName,
+    this.initialBatchId,
+  }) {
+    currentSeconds = initialSeconds.clamp(0, 300);
+    batchId = initialBatchId;
     _initSearch();
+  }
+
+  int _extractSecondsFromBackend(Map<String, dynamic> data, int fallback) {
+    if (data['seconds_left'] != null) {
+      final s = int.tryParse(data['seconds_left'].toString());
+      if (s != null) return s.clamp(0, 300);
+    }
+    if (data['expires_at_ms'] != null && data['server_now_ms'] != null) {
+      final expMs = int.tryParse(data['expires_at_ms'].toString());
+      final nowMs = int.tryParse(data['server_now_ms'].toString());
+      if (expMs != null && nowMs != null) {
+        return ((expMs - nowMs) / 1000).round().clamp(0, 300);
+      }
+    }
+    if (data['expires_at'] != null) {
+      final exp = DateTime.tryParse(data['expires_at'].toString());
+      if (exp != null) {
+        final diff = exp.difference(DateTime.now()).inSeconds;
+        if (diff > 0) return diff.clamp(0, 300);
+      }
+    }
+    return fallback.clamp(0, 300);
   }
 
   // CREAR BATCH Y BUSCAR
@@ -30,32 +68,166 @@ class RadarController extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token') ?? '';
-      if (token.isEmpty) return;
+      if (token.isEmpty) {
+        errorMessage = 'Sesión no válida. Inicia sesión nuevamente.';
+        notifyListeners();
+        return;
+      }
 
       print("🕵️‍♂️ TIEMPO LOCAL INICIAL: $currentSeconds segundos");
+      print("📍 Modo: ${isDirect ? 'DIRECTO (tutor_id: $tutorId)' : 'BROADCAST'}");
 
-      final data = await startRadarSearch(subjectId, token);
+      if (batchId != null && batchId!.isNotEmpty) {
+        // El batch ya fue creado previamente (ej. desde modal de tutor directo o sesión recuperada)
+        try {
+          final statusData = await getBatchStatus(int.parse(batchId!), token);
+          currentSeconds = _extractSecondsFromBackend(statusData, currentSeconds);
+          final status = statusData['status']?.toString().toLowerCase() ?? '';
+          if (status == 'expired' || status == 'failed' || status == 'cancelled' || currentSeconds <= 0) {
+            _triggerTimeout();
+            return;
+          }
+        } catch (_) {}
+        await ActiveInstantTutoringCard.saveActiveBatchLocally(
+          batchId: batchId!,
+          subjectId: subjectId,
+          subjectName: subjectName,
+          secondsLeft: currentSeconds,
+          isDirect: isDirect,
+          tutorId: tutorId,
+          tutorName: tutorName,
+        );
+        _startTimers(token);
+        await _pollOnce(token);
+        notifyListeners();
+        return;
+      }
+
+      // ✅ Pasar tutorId si es directo
+      final data = await startRadarSearch(
+        subjectId,
+        token,
+        tutorId: tutorId,
+      );
 
       batchId = data['batch_id']?.toString() ?? data['id']?.toString();
       print("✅ BATCH CREADO - ID: $batchId");
-      
+
       final bool isAlreadyActive = data['already_active'] == true;
 
-      if (batchId != null && batchId!.isNotEmpty && !isAlreadyActive) {
-        sendRadarEmails(int.parse(batchId!), token);
+      // Sincronizar con el tiempo real de expiración del backend (5 min = 300s)
+      currentSeconds = _extractSecondsFromBackend(data, initialSeconds);
+
+      if (isAlreadyActive && batchId != null) {
+        try {
+          final statusData = await getBatchStatus(int.parse(batchId!), token);
+          currentSeconds = _extractSecondsFromBackend(statusData, currentSeconds);
+        } catch (_) {}
       }
 
-      currentSeconds = initialSeconds;
+      if (batchId != null && batchId!.isNotEmpty && currentSeconds > 0) {
+        await ActiveInstantTutoringCard.saveActiveBatchLocally(
+          batchId: batchId!,
+          subjectId: subjectId,
+          subjectName: subjectName,
+          secondsLeft: currentSeconds,
+          isDirect: isDirect,
+          tutorId: tutorId,
+          tutorName: tutorName,
+        );
+      }
+
+      // ✅ Solo enviar emails si es broadcast Y no estaba activo
+      if (batchId != null && batchId!.isNotEmpty && !isAlreadyActive && !isDirect) {
+        sendRadarEmails(int.parse(batchId!), token);
+      } else if (isDirect) {
+        print("📩 Modo DIRECTO: Solicitud enviada automáticamente al tutor específico por el backend");
+      }
 
       _startTimers(token);
+      await _pollOnce(token);
       notifyListeners();
     } catch (e) {
       print("🔥 Error Búsqueda: $e");
+      errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _countdownTimer?.cancel();
+      _pollingTimer?.cancel();
+      notifyListeners();
+    }
+  }
+
+  Future<void> _pollOnce(String token) async {
+    if (batchId == null || isTimeout) return;
+    try {
+      final jsonResponse = await pollAcceptedTutors(batchId!, token);
+
+      final String status =
+          jsonResponse['status']?.toString().toLowerCase() ?? '';
+      final List<dynamic> candidatosNuevos = jsonResponse['data'] ?? [];
+
+      if (candidatosNuevos.isNotEmpty) {
+        isSearching = false;
+        acceptedTutors = candidatosNuevos.map<TutorResponse>((json) {
+          String img = json['image'] ?? 'assets/images/default_avatar.png';
+
+          if (!img.startsWith('http') && !img.startsWith('assets')) {
+            img = '${AppConfig.mediaBaseUrl}/$img';
+          }
+
+          return TutorResponse(
+            id: json['id'] ?? 0,
+            name: "${json['first_name'] ?? 'Tutor'} ${json['last_name'] ?? ''}".trim(),
+            avatarUrl: img,
+            isVerified: json['is_verified'] == 1 || json['is_verified'] == true,
+            pricePerHour: "${json['price'] ?? '0.00'} Bs",
+            rating: double.tryParse(json['rating']?.toString() ?? '5.0') ?? 5.0,
+          );
+        }).toList();
+
+        print("👀 ${candidatosNuevos.length} Tutor(es) listos encontrados!");
+        notifyListeners();
+        return;
+      }
+
+      if (status == 'done' || status == 'failed' || status == 'expired' || status == 'cancelled') {
+        print("🛑 El backend cerró el radar con estado: $status");
+        _triggerTimeout();
+        return;
+      }
+
+      // Sincronizar reloj con el backend para respetar estrictamente los 5 minutos del servidor
+      try {
+        final statusData = await getBatchStatus(int.parse(batchId!), token);
+        final backendStatus = statusData['status']?.toString().toLowerCase() ?? '';
+        if (backendStatus == 'expired' || backendStatus == 'failed' || backendStatus == 'cancelled') {
+          _triggerTimeout();
+          return;
+        }
+        if (statusData['seconds_left'] != null) {
+          final backendSecs = int.tryParse(statusData['seconds_left'].toString());
+          if (backendSecs != null) {
+            if (backendSecs <= 0) {
+              _triggerTimeout();
+              return;
+            }
+            // Si hay desfase mayor a 2 segundos (ej. app en background), sincronizar con el backend
+            if ((currentSeconds - backendSecs).abs() > 2) {
+              currentSeconds = backendSecs.clamp(0, 300);
+              notifyListeners();
+            }
+          }
+        }
+      } catch (_) {}
+    } catch (e) {
+      print("Error silencioso en polling: $e");
     }
   }
 
   // INICIAR RELOJ Y POLLING
   void _startTimers(String token) {
+    _countdownTimer?.cancel();
+    _pollingTimer?.cancel();
+
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (currentSeconds > 0) {
         currentSeconds--;
@@ -67,45 +239,7 @@ class RadarController extends ChangeNotifier {
 
     // Preguntar al backend si alguien aceptó (Cada 3s)
     _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
-      if (batchId == null || isTimeout) return;
-      try {
-        final jsonResponse = await pollAcceptedTutors(batchId!, token);
-
-        final String status =
-            jsonResponse['status']?.toString().toLowerCase() ?? '';
-        final List<dynamic> candidatosNuevos = jsonResponse['data'] ?? [];
-
-        if (candidatosNuevos.isNotEmpty) {
-          isSearching = false;
-          acceptedTutors = candidatosNuevos.map<TutorResponse>((json) {
-            String img = json['image'] ?? 'assets/images/default_avatar.png';
-            
-            if (!img.startsWith('http') && !img.startsWith('assets')) {
-              img = '${AppConfig.mediaBaseUrl}/$img';
-            }
-
-            return TutorResponse(
-              id: json['id'] ?? 0,
-              name: "${json['first_name'] ?? 'Tutor'} ${json['last_name'] ?? ''}".trim(),
-              avatarUrl: img,
-              isVerified: json['is_verified'] == 1 || json['is_verified'] == true,
-              pricePerHour: "${json['price'] ?? '0.00'} Bs",
-              rating: double.tryParse(json['rating']?.toString() ?? '5.0') ?? 5.0,
-            );
-          }).toList();
-          
-          print("👀 ${candidatosNuevos.length} Tutor(es) listos encontrados!");
-          notifyListeners();
-          return;
-        }
-
-        if (status == 'done' || status == 'failed' || status == 'expired') {
-          print("🛑 El backend cerró el radar temprano con estado: $status");
-          _triggerTimeout();
-        }
-      } catch (e) {
-        print("Error silencioso en polling: $e");
-      }
+      await _pollOnce(token);
     });
   }
 
@@ -114,6 +248,7 @@ class RadarController extends ChangeNotifier {
     _pollingTimer?.cancel();
     currentSeconds = 0;
     isTimeout = true;
+    ActiveInstantTutoringCard.clearActiveBatchLocally();
     notifyListeners();
   }
 
@@ -139,9 +274,11 @@ class RadarController extends ChangeNotifier {
       if (token.isEmpty) return false;
 
       await cancelRadarSearch(int.parse(batchId!), token);
+      await ActiveInstantTutoringCard.clearActiveBatchLocally();
       return true;
     } catch (e) {
       print("Error al cancelar batch: $e");
+      await ActiveInstantTutoringCard.clearActiveBatchLocally();
       return true;
     } finally {
       _countdownTimer?.cancel();
@@ -159,7 +296,11 @@ class RadarController extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('token') ?? '';
-      return await reserveTutor(int.parse(batchId!), itemId, token);
+      final res = await reserveTutor(int.parse(batchId!), itemId, token);
+      if (res['success'] == true) {
+        await ActiveInstantTutoringCard.clearActiveBatchLocally();
+      }
+      return res;
     } finally {
       isProcessing = false;
       notifyListeners();

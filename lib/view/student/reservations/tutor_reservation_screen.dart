@@ -11,6 +11,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/view/student/reservations/widgets/tutor_reviews_section.dart';
+import 'package:flutter_projects/api_structure/api_service.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/radar_search_screen.dart';
+import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ReservationTutorProfileScreen extends StatefulWidget {
   final String tutorId;
@@ -49,6 +53,20 @@ class ReservationTutorProfileScreen extends StatefulWidget {
   @override
   _ReservationTutorProfileScreenState createState() =>
       _ReservationTutorProfileScreenState();
+
+  /// Abre directamente el selector de materia para solicitar Tutoría al Instante con este tutor.
+  static Future<void> openInstantTutoringSelector(
+    BuildContext context, {
+    required String tutorId,
+    required String tutorName,
+    required List<Map<String, dynamic>> subjects,
+  }) =>
+      _ReservationTutorProfileScreenState.launchInstantTutoringForTutor(
+        context,
+        rawTutorId: tutorId,
+        tutorName: tutorName,
+        rawSubjects: subjects,
+      );
 }
 
 class _ReservationTutorProfileScreenState
@@ -62,6 +80,8 @@ class _ReservationTutorProfileScreenState
   int _selectedTabIndex = 0;
   List<TutorReviewDto> reviewList =
       new List<TutorReviewDto>.empty(growable: true);
+  late String _resolvedTutorImage;
+  double? _resolvedPrice;
 
   String _displaySubjectName(dynamic subject) {
     try {
@@ -93,9 +113,48 @@ class _ReservationTutorProfileScreenState
   @override
   void initState() {
     super.initState();
+    _resolvedTutorImage = widget.tutorImage;
+    _resolvedPrice = widget.price;
     _initializeVideo();
     listReviews();
     _fetchReviews();
+    _resolveMissingTutorInfo();
+  }
+
+  Future<void> _resolveMissingTutorInfo() async {
+    if (_resolvedPrice != null && _resolvedTutorImage.startsWith('http')) {
+      return;
+    }
+    try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final token = authProvider.token;
+      final response = await getVerifiedTutorsPhotos(token);
+      if (response['data'] is List) {
+        final int? targetId = int.tryParse(widget.tutorId);
+        for (final item in (response['data'] as List)) {
+          if (item is Map && item['id'] != null) {
+            final int? itemId = item['id'] is int
+                ? item['id'] as int
+                : int.tryParse(item['id'].toString());
+            if (targetId != null && itemId == targetId) {
+              if (!mounted) return;
+              setState(() {
+                final String img = item['profile_image']?.toString() ?? '';
+                if (!_resolvedTutorImage.startsWith('http') && img.isNotEmpty) {
+                  _resolvedTutorImage = img;
+                }
+                if (_resolvedPrice == null && item['price'] != null) {
+                  _resolvedPrice = item['price'] is num
+                      ? (item['price'] as num).toDouble()
+                      : double.tryParse(item['price'].toString());
+                }
+              });
+              break;
+            }
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   void _initializeVideo() async {
@@ -231,10 +290,10 @@ class _ReservationTutorProfileScreenState
                                           alignment: Alignment.center,
                                           children: [
                                             SizedBox.expand(
-                                              child: widget.tutorImage
+                                              child: _resolvedTutorImage
                                                       .startsWith('http')
                                                   ? Image.network(
-                                                      widget.tutorImage,
+                                                      _resolvedTutorImage,
                                                       fit: BoxFit.cover,
                                                     )
                                                   : Image.asset(
@@ -339,10 +398,10 @@ class _ReservationTutorProfileScreenState
                                       child: CircleAvatar(
                                         radius: avatarRadius,
                                         backgroundColor: AppColors.cardLight,
-                                        backgroundImage: widget.tutorImage
+                                        backgroundImage: _resolvedTutorImage
                                                 .startsWith('http')
                                             ? CachedNetworkImageProvider(
-                                                widget.tutorImage)
+                                                _resolvedTutorImage)
                                             : const AssetImage(
                                                     AppImages.placeHolderImage)
                                                 as ImageProvider,
@@ -976,9 +1035,9 @@ class _ReservationTutorProfileScreenState
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                (widget.price != null)
-                                    ? '\Bs ${widget.price!.toStringAsFixed(2)}'
-                                    : '15',
+                                ((_resolvedPrice ?? widget.price) != null)
+                                    ? '\Bs ${(_resolvedPrice ?? widget.price)!.toStringAsFixed(2)}'
+                                    : 'Bs 15',
                                 style: TextStyle(
                                   fontSize: 24,
                                   fontWeight: FontWeight.bold,
@@ -1050,7 +1109,7 @@ class _ReservationTutorProfileScreenState
                                 builder: (context) => RequestScheduleScreen(
                                   tutorId: int.tryParse(widget.tutorId),
                                   tutorName: widget.tutorName,
-                                  tutorImage: widget.tutorImage,
+                                  tutorImage: _resolvedTutorImage,
                                   subjects: widget.subjects,
                                 ),
                               ),
@@ -1104,12 +1163,12 @@ class _ReservationTutorProfileScreenState
                               backgroundColor: Colors.transparent,
                               builder: (context) => ConfirmBookingModal(
                                 tutorName: widget.tutorName,
-                                tutorImage: widget.tutorImage,
+                                tutorImage: _resolvedTutorImage,
                                 subjects: widget.subjects,
                                 tagline: widget.tagline,
                                 tutorId: int.tryParse(widget.tutorId) ?? 1,
                                 subjectId: 1,
-                                price: widget.price,
+                                price: _resolvedPrice ?? widget.price,
                               ),
                             );
                           },
@@ -1142,10 +1201,692 @@ class _ReservationTutorProfileScreenState
                     ),
                   ],
                 ),
+                // ⚡ NUEVO: Botón de Tutoría Instantánea
+                SizedBox(height: 12),
+                _buildInstantTutoringButton(context),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  // ⚡ Widget del botón de Tutoría Instantánea
+  Widget _buildInstantTutoringButton(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFFB8500), Color(0xFFFF6B00)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0xFFFB8500).withOpacity(0.3),
+            blurRadius: 8,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          ElevatedButton(
+            onPressed: () => _onInstantTutoringPressed(context),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shadowColor: Colors.transparent,
+              padding: EdgeInsets.symmetric(vertical: 12),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.bolt_rounded, color: Colors.white, size: 22),
+                SizedBox(width: 8),
+                Text(
+                  'Tutoría al Instante',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Badge "NUEVO"
+          Positioned(
+            top: 4,
+            right: 8,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Color(0xFFEF4444),
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.2),
+                    blurRadius: 3,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Text(
+                'NUEVO',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _formatSubjectNameStatic(dynamic subject) {
+    try {
+      String name;
+      if (subject is String) {
+        name = subject;
+      } else if (subject is Map && subject.containsKey('name')) {
+        name = subject['name']?.toString() ?? '';
+      } else {
+        name = subject.toString();
+      }
+      final idx = name.indexOf('-');
+      if (idx >= 0 && idx < name.length - 1) {
+        return name.substring(idx + 1).trim();
+      }
+      return name;
+    } catch (_) {
+      return subject.toString();
+    }
+  }
+
+  static int? _extractSubjectIdStatic(dynamic subject) {
+    try {
+      if (subject == null) return null;
+      if (subject is Map) {
+        final keys = [
+          'id',
+          'subject_id',
+          'id_subget',
+          'id_subjet',
+          'subget_id'
+        ];
+        for (final k in keys) {
+          if (subject.containsKey(k) && subject[k] != null) {
+            final val = subject[k].toString();
+            final n = int.tryParse(val);
+            if (n != null) return n;
+          }
+        }
+        if (subject['subject'] is Map) {
+          final nestedId = _extractSubjectIdStatic(subject['subject']);
+          if (nestedId != null) return nestedId;
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ⚡ Lógica del botón de Tutoría Instantánea (reutilizable desde el perfil y desde TutorCard)
+  Future<void> _onInstantTutoringPressed(BuildContext context) =>
+      launchInstantTutoringForTutor(
+        context,
+        rawTutorId: widget.tutorId,
+        tutorName: widget.tutorName,
+        rawSubjects: widget.subjects,
+      );
+
+  static Future<void> launchInstantTutoringForTutor(
+    BuildContext context, {
+    required String rawTutorId,
+    required String tutorName,
+    required List<Map<String, dynamic>> rawSubjects,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token') ?? '';
+
+      if (token.isEmpty) {
+        _showStaticSnackBar(context, 'Debes iniciar sesión');
+        return;
+      }
+
+      final tutorId = int.tryParse(rawTutorId) ?? 0;
+      if (tutorId == 0) {
+        _showStaticSnackBar(context, 'Error: ID de tutor inválido');
+        return;
+      }
+
+      // Validar que el estudiante no tenga ya una tutoría en curso en este horario
+      final hasConflict =
+          await ActiveInstantTutoringCard.checkAndShowActiveSessionModal(
+              context);
+      if (hasConflict || !context.mounted) {
+        return;
+      }
+
+      // 1. Extraer materias propias del tutor desde rawSubjects (las mismas del perfil)
+      final List<Map<String, dynamic>> normalizedSubjects = [];
+      final Set<int> seenIds = {};
+
+      for (final raw in rawSubjects) {
+        final id = _extractSubjectIdStatic(raw);
+        final name = _formatSubjectNameStatic(raw).trim();
+        if (id != null && name.isNotEmpty && !seenIds.contains(id)) {
+          seenIds.add(id);
+          normalizedSubjects.add({
+            'id': id,
+            'name': name,
+          });
+        }
+      }
+
+      // 2. Si rawSubjects vino vacío o sin IDs, consultar endpoint filtrado por user_id del tutor
+      if (normalizedSubjects.isEmpty) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => const Center(
+            child: CircularProgressIndicator(color: Color(0xFFFB8500)),
+          ),
+        );
+
+        final apiSubjects = await getTutorSubjectsForInstant(token, tutorId);
+
+        if (context.mounted) {
+          Navigator.pop(context); // Cerrar loading
+        }
+
+        for (final item in apiSubjects) {
+          final subjectData = item['subject'] is Map
+              ? Map<String, dynamic>.from(item['subject'])
+              : item;
+          final id = _extractSubjectIdStatic(subjectData) ??
+              _extractSubjectIdStatic(item);
+          final name = _formatSubjectNameStatic(subjectData).trim();
+          if (id != null && name.isNotEmpty && !seenIds.contains(id)) {
+            seenIds.add(id);
+            normalizedSubjects.add({
+              'id': id,
+              'name': name,
+            });
+          }
+        }
+      }
+
+      if (!context.mounted) return;
+
+      if (normalizedSubjects.isEmpty) {
+        _showStaticSnackBar(
+            context, 'Este tutor no tiene materias disponibles');
+        return;
+      }
+
+      // Mostrar modal idéntico a Web con las materias exclusivas del tutor
+      _showSubjectSelectorModalStatic(
+        context,
+        normalizedSubjects,
+        tutorId,
+        tutorName,
+        token,
+      );
+    } catch (e) {
+      if (context.mounted) {
+        print('🔥 Error al iniciar tutoría instantánea: $e');
+        _showStaticSnackBar(context, 'Error al cargar materias del tutor');
+      }
+    }
+  }
+
+  // Modal de selección de materias (idéntico al modal de Web en tutor.blade.php)
+  static void _showSubjectSelectorModalStatic(
+    BuildContext parentContext,
+    List<Map<String, dynamic>> subjects,
+    int tutorId,
+    String tutorName,
+    String token,
+  ) {
+    int? selectedSubjectId;
+    String? selectedSubjectName;
+    bool isSubmitting = false;
+    String? modalError;
+
+    showModalBottomSheet(
+      context: parentContext,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (modalContext, setModalState) {
+            return Container(
+              constraints: BoxConstraints(
+                minHeight: MediaQuery.of(parentContext).size.height * 0.45,
+                maxHeight: MediaQuery.of(parentContext).size.height * 0.82,
+              ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header del modal (igual a Web)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 16, 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFFB8500), Color(0xFFFF6B00)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.bolt_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Tutoría al instante',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF023047),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Elige la materia y solicita al instante a $tutorName',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: isSubmitting
+                                ? null
+                                : () => Navigator.pop(ctx),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Color(0xFF94A3B8),
+                              size: 22,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+
+                    // Etiqueta "Selecciona una materia"
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 18, 24, 10),
+                      child: Text(
+                        'Selecciona una materia',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
+                    ),
+
+                    // Lista de materias del tutor
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 4),
+                        itemCount: subjects.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, index) {
+                          final subject = subjects[index];
+                          final int subId = subject['id'] as int;
+                          final String subName = subject['name'] as String;
+                          final bool isSelected = selectedSubjectId == subId;
+
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: isSubmitting
+                                ? null
+                                : () {
+                                    setModalState(() {
+                                      selectedSubjectId = subId;
+                                      selectedSubjectName = subName;
+                                      modalError = null;
+                                    });
+                                  },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 13),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0xFFFFF7ED)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? const Color(0xFFFB8500)
+                                      : const Color(0xFFE2E8F0),
+                                  width: 2,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      subName,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    isSelected
+                                        ? Icons.check_circle_rounded
+                                        : Icons.chevron_right_rounded,
+                                    color: isSelected
+                                        ? const Color(0xFFFB8500)
+                                        : const Color(0xFFCBD5E1),
+                                    size: 20,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
+                    // Sección de confirmación dentro del modal (igual a #instant-confirm-section en Web)
+                    if (selectedSubjectId != null &&
+                        selectedSubjectName != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: const Color(0xFFE2E8F0)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Materia seleccionada',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    selectedSubjectName!,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF023047),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (modalError != null) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: const Color(0xFFFECACA)),
+                                ),
+                                child: Text(
+                                  modalError!,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFFDC2626),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              height: 50,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFB8500),
+                                      Color(0xFFFF6B00),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFFFB8500)
+                                          .withOpacity(0.35),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.transparent,
+                                    shadowColor: Colors.transparent,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: isSubmitting
+                                      ? null
+                                      : () async {
+                                          setModalState(() {
+                                            isSubmitting = true;
+                                            modalError = null;
+                                          });
+                                          try {
+                                            final batchData =
+                                                await startRadarSearch(
+                                              selectedSubjectId!.toString(),
+                                              token,
+                                              tutorId: tutorId,
+                                            );
+
+                                            int secondsLeft = 300;
+                                            if (batchData['seconds_left'] !=
+                                                null) {
+                                              secondsLeft = (int.tryParse(
+                                                          batchData[
+                                                                  'seconds_left']
+                                                              .toString()) ??
+                                                      300)
+                                                  .clamp(1, 300);
+                                            } else if (batchData[
+                                                    'expires_at'] !=
+                                                null) {
+                                              final exp = DateTime.tryParse(
+                                                  batchData['expires_at']
+                                                      .toString());
+                                              if (exp != null) {
+                                                final diff = exp
+                                                    .difference(DateTime.now())
+                                                    .inSeconds;
+                                                if (diff > 0) {
+                                                  secondsLeft =
+                                                      diff.clamp(1, 300);
+                                                }
+                                              }
+                                            }
+
+                                            final createdBatchId =
+                                                batchData['batch_id']
+                                                        ?.toString() ??
+                                                    batchData['id']?.toString();
+
+                                            final bool isAlreadyActive =
+                                                batchData['already_active'] ==
+                                                    true;
+                                            final bool isDirectBatch =
+                                                !isAlreadyActive ||
+                                                    batchData[
+                                                            'target_tutor_id'] !=
+                                                        null;
+
+                                            if (createdBatchId != null &&
+                                                createdBatchId.isNotEmpty) {
+                                              await ActiveInstantTutoringCard
+                                                  .saveActiveBatchLocally(
+                                                batchId: createdBatchId,
+                                                subjectId: selectedSubjectId!
+                                                    .toString(),
+                                                subjectName:
+                                                    selectedSubjectName!,
+                                                secondsLeft: secondsLeft,
+                                                isDirect: isDirectBatch,
+                                                tutorId: isDirectBatch
+                                                    ? tutorId
+                                                    : null,
+                                                tutorName: isDirectBatch
+                                                    ? tutorName
+                                                    : null,
+                                              );
+                                            }
+
+                                            if (!ctx.mounted) return;
+                                            Navigator.pop(ctx);
+
+                                            if (!parentContext.mounted) return;
+                                            Navigator.push(
+                                              parentContext,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    RadarSearchScreen(
+                                                  subjectName:
+                                                      selectedSubjectName!,
+                                                  subjectId: selectedSubjectId!
+                                                      .toString(),
+                                                  timerSeconds: secondsLeft,
+                                                  isRecovered: isAlreadyActive,
+                                                  isDirect: isDirectBatch,
+                                                  tutorId: isDirectBatch
+                                                      ? tutorId
+                                                      : null,
+                                                  tutorName: isDirectBatch
+                                                      ? tutorName
+                                                      : null,
+                                                  initialBatchId:
+                                                      createdBatchId,
+                                                ),
+                                              ),
+                                            );
+                                          } catch (e) {
+                                            final errMsg = e
+                                                .toString()
+                                                .replaceFirst(
+                                                    'Exception: ', '');
+                                            setModalState(() {
+                                              isSubmitting = false;
+                                              modalError = errMsg;
+                                            });
+                                          }
+                                        },
+                                  icon: isSubmitting
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.bolt_rounded,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                  label: Text(
+                                    isSubmitting
+                                        ? 'Enviando...'
+                                        : 'Enviar solicitud al instante',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      const SizedBox(height: 20),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // Snackbar helper
+  static void _showStaticSnackBar(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFEF4444),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }

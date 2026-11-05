@@ -18,6 +18,10 @@ class RadarSearchScreen extends StatefulWidget {
   final String subjectId;
   final int timerSeconds;
   final bool isRecovered;
+  final bool isDirect;  // Modo directo vs broadcast
+  final int? tutorId;   // ID del tutor específico
+  final String? tutorName;  // Nombre del tutor (opcional)
+  final String? initialBatchId; // ID de batch ya creado
 
   const RadarSearchScreen({
     super.key,
@@ -25,6 +29,10 @@ class RadarSearchScreen extends StatefulWidget {
     required this.subjectId,
     this.timerSeconds = 300,
     required this.isRecovered,
+    this.isDirect = false,
+    this.tutorId,
+    this.tutorName,
+    this.initialBatchId,
   });
 
   @override
@@ -40,23 +48,17 @@ class _RadarSearchScreenState extends State<RadarSearchScreen>
   void initState() {
     super.initState();
     _radarAnimController = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
-    _logicController = RadarController(subjectId: widget.subjectId, initialSeconds: widget.timerSeconds);
-
-    if (widget.isRecovered) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          final l10n = AppLocalizations.of(context)!;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(l10n.resumingActiveTutoring),
-              backgroundColor: AppColors.brandBlue, 
-              duration: const Duration(seconds: 4),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      });
-    }
+    
+    // ✅ Pasar los nuevos parámetros al controller
+    _logicController = RadarController(
+      subjectId: widget.subjectId,
+      subjectName: widget.subjectName,
+      initialSeconds: widget.timerSeconds,
+      isDirect: widget.isDirect,
+      tutorId: widget.tutorId,
+      tutorName: widget.tutorName,
+      initialBatchId: widget.initialBatchId,
+    );
   }
 
   @override
@@ -100,6 +102,21 @@ class _RadarSearchScreenState extends State<RadarSearchScreen>
   Widget _buildRadarView() {
     final l10n = AppLocalizations.of(context)!;
     final isTimeout = _logicController.isTimeout;
+    final errorMsg = _logicController.errorMessage;
+    final bool hasDirectTutor = widget.isDirect && (widget.tutorName != null && widget.tutorName!.trim().isNotEmpty);
+
+    String statusSubtitle;
+    if (errorMsg != null) {
+      statusSubtitle = errorMsg;
+    } else if (isTimeout) {
+      statusSubtitle = hasDirectTutor
+          ? '${widget.tutorName} no pudo responder a tiempo.'
+          : l10n.timeoutMessage;
+    } else {
+      statusSubtitle = hasDirectTutor
+          ? 'Esperando respuesta de ${widget.tutorName}...'
+          : l10n.searchingForTutors;
+    }
 
     return Column(
       key: const ValueKey('radar'),
@@ -112,20 +129,38 @@ class _RadarSearchScreenState extends State<RadarSearchScreen>
             fontFamily: _kTitleFont,
             fontSize: 48,
             fontWeight: FontWeight.w800,
-            color: isTimeout ? AppColors.redColor : AppColors.brandBlue,
+            color: (isTimeout || errorMsg != null) ? AppColors.redColor : AppColors.brandBlue,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          isTimeout ? l10n.timeoutMessage : l10n.searchingForTutors,
-          style: TextStyle(
-              fontFamily: _kFontFamily,
-              color: isTimeout ? AppColors.redColor : AppColors.greyColor,
-              fontSize: 16,
-              fontWeight: FontWeight.w500),
-          textAlign: TextAlign.center,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24.0),
+          child: Text(
+            statusSubtitle,
+            style: TextStyle(
+                fontFamily: _kFontFamily,
+                color: (isTimeout || errorMsg != null) ? AppColors.redColor : AppColors.greyColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w600),
+            textAlign: TextAlign.center,
+          ),
         ),
+        if (hasDirectTutor && !isTimeout && errorMsg == null) ...[
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32.0),
+            child: Text(
+              'Tu solicitud directa fue enviada. El tutor tiene 5 minutos para aceptar.',
+              style: TextStyle(
+                fontFamily: _kFontFamily,
+                color: AppColors.greyColor.withOpacity(0.8),
+                fontSize: 13,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
@@ -194,7 +229,7 @@ class _RadarSearchScreenState extends State<RadarSearchScreen>
             ),
           ),
         ),
-        if (isTimeout)
+        if (isTimeout || errorMsg != null)
           Padding(
             padding: const EdgeInsets.all(24.0),
             child: Column(

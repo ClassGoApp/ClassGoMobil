@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
+import 'package:flutter_projects/view/student/dashboard_student.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Asegúrate de importar tu modelo
@@ -192,6 +193,7 @@ class BookingSuccessScreen extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: () {
                         // Navegar de vuelta al dashboard/inicio (Borra el historial del radar)
+                        DashboardStudent.goToHomeAndRefresh();
                         Navigator.of(context).popUntil((route) => route.isFirst);
                       },
                       style: OutlinedButton.styleFrom(

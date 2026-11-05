@@ -11,6 +11,7 @@ import 'package:flutter_projects/view/tutor/education/education_details.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_projects/services/notification_topic_service.dart';
+import 'package:flutter_projects/services/google_calendar_service.dart';
 
 class AuthProvider with ChangeNotifier {
   String? _token;
@@ -35,6 +36,12 @@ class AuthProvider with ChangeNotifier {
   bool _isSessionLoaded =
       false; // Nuevo: indica si la sesión se cargó completamente
 
+  // Google Calendar (el estado real vive en el backend)
+  bool _calendarConnected = false;
+  String? _calendarEmail;
+  String? _calendarId;
+  DateTime? _calendarStatusFetchedAt;
+
   String? get firstName => _firstName;
   String? get lastName => _lastName;
   String? get email => _email;
@@ -49,6 +56,10 @@ class AuthProvider with ChangeNotifier {
 
   String? get token => _token;
   Map<String, dynamic>? get userData => _userData;
+
+  bool get calendarConnected => _calendarConnected;
+  String? get calendarEmail => _calendarEmail;
+  String? get calendarId => _calendarId;
   List<Education> get educationList => _educationList;
   List<Experience> get experienceList => _experienceList;
   List<Certificate> get certificateList => _certificateList;
@@ -209,6 +220,11 @@ class AuthProvider with ChangeNotifier {
 
     _identityVerificationStatus = prefs.getString('identityVerificationStatus');
 
+    // Estado de Google Calendar cacheado (se revalida contra el backend)
+    _calendarConnected = prefs.getBool('calendarConnected') ?? false;
+    _calendarEmail = prefs.getString('calendarEmail');
+    _calendarId = prefs.getString('calendarId');
+
     final educationListString = prefs.getString('educationList');
     if (educationListString != null) {
       final List<dynamic> educationData = jsonDecode(educationListString);
@@ -235,6 +251,70 @@ class AuthProvider with ChangeNotifier {
     print(
         'DEBUG - Sesión cargada. isLoggedIn: $isLoggedIn, isTutor: $isTutor, isStudent: $isStudent');
     notifyListeners();
+  }
+
+  /// Consulta al backend el estado real de Google Calendar y actualiza el
+  /// estado local. Devuelve `true` si quedó conectado.
+  Future<bool> refreshCalendarStatus({bool force = false}) async {
+    if (_token == null) return false;
+
+    // Evita ráfagas de peticiones (varios widgets montados a la vez).
+    final last = _calendarStatusFetchedAt;
+    if (!force &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 5)) {
+      return _calendarConnected;
+    }
+
+    final connection =
+        await GoogleCalendarService.instance.fetchStatus(_token!);
+
+    // Si el backend no respondió, conservamos el último estado conocido.
+    if (connection == null) return _calendarConnected;
+
+    _calendarStatusFetchedAt = DateTime.now();
+    _applyCalendarConnection(connection);
+
+    return _calendarConnected;
+  }
+
+  /// Desconecta Google Calendar en el backend y limpia el estado local.
+  Future<bool> disconnectGoogleCalendar() async {
+    if (_token == null) return false;
+
+    final ok = await GoogleCalendarService.instance.disconnect(_token!);
+    if (!ok) return false;
+
+    _applyCalendarConnection(GoogleCalendarConnection.disconnected);
+    return true;
+  }
+
+  void _applyCalendarConnection(GoogleCalendarConnection connection) {
+    _calendarConnected = connection.connected;
+    _calendarId = connection.calendarId;
+    _calendarEmail = connection.displayName;
+
+    _persistCalendarState();
+    notifyListeners();
+  }
+
+  Future<void> _persistCalendarState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('calendarConnected', _calendarConnected);
+      if (_calendarEmail != null) {
+        await prefs.setString('calendarEmail', _calendarEmail!);
+      } else {
+        await prefs.remove('calendarEmail');
+      }
+      if (_calendarId != null) {
+        await prefs.setString('calendarId', _calendarId!);
+      } else {
+        await prefs.remove('calendarId');
+      }
+    } catch (e) {
+      print('ERROR - No se pudo guardar el estado de Google Calendar: $e');
+    }
   }
 
   Future<void> saveEducation(Education education) async {
@@ -807,6 +887,10 @@ class AuthProvider with ChangeNotifier {
     _token = null;
     _userData = null;
     _identityVerificationStatus = null;
+    _calendarConnected = false;
+    _calendarEmail = null;
+    _calendarId = null;
+    _calendarStatusFetchedAt = null;
     // Mantener _isSessionLoaded = true; para que el Router no se quede en "cargando"
 
     _educationList.clear();
@@ -899,6 +983,9 @@ class AuthProvider with ChangeNotifier {
         prefs.remove('description'),
         prefs.remove('company'),
         prefs.remove('identityVerificationStatus'),
+        prefs.remove('calendarConnected'),
+        prefs.remove('calendarEmail'),
+        prefs.remove('calendarId'),
       ]);
       print('DEBUG - Limpieza de segundo plano completada');
     } catch (e) {

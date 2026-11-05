@@ -1,0 +1,193 @@
+# Fastfile para ClassGo
+# Automatización completa de releases
+
+default_platform(:android)
+
+# Rutas absolutas: funciona sin importar desde dónde se ejecute fastlane.
+ROOT          = File.expand_path("../..", __dir__)
+PUBSPEC_PATH  = File.join(ROOT, "pubspec.yaml")
+AAB_PATH      = File.join(ROOT, "build/app/outputs/bundle/release/app-release.aab")
+JSON_KEY      = File.join(ROOT, "android", "key.json")
+METADATA_PATH = File.join(ROOT, "android", "fastlane", "metadata", "android")
+PACKAGE_NAME  = "com.neurasoft.classgo"
+
+platform :android do
+
+  # Lane para deployment completo con prioridad
+  desc "Build y deploy a Play Store con prioridad de actualización"
+  lane :deploy do |options|
+    # Obtener prioridad (default: 4)
+    priority = options[:priority] || 4
+
+    # Validar prioridad
+    unless (0..5).include?(priority.to_i)
+      UI.user_error!("❌ Prioridad debe ser entre 0 y 5 (recibido: #{priority})")
+    end
+
+    # Obtener track (default: internal)
+    track = options[:track] || "internal"
+
+    UI.header "📱 ClassGo - Deploy Automático"
+    UI.message "🎯 Track: #{track}"
+    UI.message "⭐ Prioridad: #{priority} (#{priority_name(priority)})"
+    UI.message "🔄 Tipo: #{priority.to_i >= 4 ? 'INMEDIATA (obligatoria)' : 'FLEXIBLE (opcional)'}"
+    UI.message ""
+
+    # Incrementar version code automáticamente (nunca repite uno ya usado en Play)
+    increment_version
+
+    # Build AAB
+    build_aab
+
+    # Upload a Play Store con prioridad
+    upload_to_play_store(
+      track: track,
+      aab: AAB_PATH,
+      json_key: JSON_KEY,
+      package_name: PACKAGE_NAME,
+      metadata_path: METADATA_PATH,
+      in_app_update_priority: priority.to_i,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: false,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+
+    UI.success "🎉 ¡Deploy exitoso!"
+    UI.message ""
+    UI.message "⏱️  Espera 1-2 horas para que se propague"
+    UI.message "📱 Luego prueba instalando desde Play Store"
+  end
+
+  # Lane para solo compilar
+  desc "Compilar AAB sin subir"
+  lane :build do
+    build_aab
+    UI.success "✅ AAB compilado: #{AAB_PATH}"
+  end
+
+  # Lane para incrementar versión
+  desc "Incrementar version code y version name"
+  lane :bump do
+    increment_version
+  end
+
+  # Lane para deploy a producción
+  desc "Deploy a producción (usa con precaución)"
+  lane :production do |options|
+    priority = options[:priority] || 4
+
+    UI.important "⚠️  Vas a publicar a PRODUCCIÓN"
+    UI.message "¿Estás seguro? (Ctrl+C para cancelar)"
+    sleep 5
+
+    deploy(track: "production", priority: priority)
+  end
+
+  # Lane para beta (closed testing)
+  desc "Deploy a beta testing"
+  lane :beta do |options|
+    priority = options[:priority] || 3
+    deploy(track: "beta", priority: priority)
+  end
+
+  # Lane para alpha
+  desc "Deploy a alpha testing"
+  lane :alpha do |options|
+    priority = options[:priority] || 3
+    deploy(track: "alpha", priority: priority)
+  end
+
+  # Lane para internal testing (default)
+  desc "Deploy a internal testing"
+  lane :internal do |options|
+    priority = options[:priority] || 4
+    deploy(track: "internal", priority: priority)
+  end
+
+  # Funciones auxiliares
+
+  private_lane :build_aab do
+    UI.message "🔨 Compilando AAB..."
+    Dir.chdir(ROOT) do
+      sh("flutter build appbundle --release")
+    end
+    UI.success "✅ AAB compilado"
+  end
+
+  private_lane :increment_version do
+    UI.message "📈 Incrementando versión..."
+
+    unless File.exist?(JSON_KEY)
+      UI.user_error!("❌ No existe #{JSON_KEY}. Sin la llave de Play no se puede calcular un versionCode que no se repita.")
+    end
+
+    pubspec_content = File.read(PUBSPEC_PATH)
+
+    unless pubspec_content =~ /version:\s*(\d+\.\d+\.\d+)\+(\d+)/
+      UI.user_error!("❌ No se pudo leer la versión de #{PUBSPEC_PATH}")
+    end
+
+    version_name = $1
+    version_code = $2.to_i
+
+    # Play exige que el versionCode no se repita entre tracks. Consultamos el
+    # mayor code ya subido (internal, alpha, beta y production) y usamos +1.
+    play_codes = []
+    query_errors = []
+
+    %w[internal alpha beta production].each do |track|
+      begin
+        codes = google_play_track_version_codes(
+          track: track,
+          json_key: JSON_KEY,
+          package_name: PACKAGE_NAME
+        )
+        play_codes.concat(codes)
+      rescue => e
+        # internal y production son los tracks que definen el máximo real.
+        # alpha/beta pueden no existir todavía; si existen, se suman igual.
+        if %w[internal production].include?(track)
+          query_errors << "#{track}: #{e.message}"
+        else
+          UI.important("Track #{track} omitido: #{e.message}")
+        end
+      end
+    end
+
+    if query_errors.any?
+      UI.user_error!(
+        "❌ No se pudo consultar Play en internal/production. Para no repetir un versionCode, se cancela el deploy:\n" +
+        query_errors.join("\n") +
+        "\n\nVuelve a intentarlo. Si persiste, revisa permisos del service account en Play Console."
+      )
+    end
+
+    highest_play_code = play_codes.max || 0
+    new_version_code = [version_code, highest_play_code].max + 1
+
+    File.write(
+      PUBSPEC_PATH,
+      pubspec_content.sub(
+        /version:\s*\d+\.\d+\.\d+\+\d+/,
+        "version: #{version_name}+#{new_version_code}"
+      )
+    )
+
+    UI.success "✅ Versión: #{version_name}+#{version_code} → #{version_name}+#{new_version_code}"
+    UI.message "   (mayor code en Play: #{highest_play_code})"
+  end
+
+  def priority_name(priority)
+    names = {
+      0 => "No priority",
+      1 => "Low",
+      2 => "Medium-low",
+      3 => "Medium",
+      4 => "High",
+      5 => "Critical"
+    }
+    names[priority.to_i] || "Unknown"
+  end
+
+end

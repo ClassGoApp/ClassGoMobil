@@ -1,0 +1,2 @@
+json_key_file("key.json") # Ruta al archivo JSON del service account
+package_name("com.neurasoft.classgo") # Package name de tu app

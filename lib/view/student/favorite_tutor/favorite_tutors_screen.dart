@@ -439,24 +439,16 @@ class _FavoriteTutorsContentState extends State<FavoriteTutorsContent> {
                         onRejectPressed: () =>
                             _openTutorProfile(t, profile, validSubjects),
                         onAcceptPressed: () {
-                          showModalBottomSheet(
-                            context: context,
-                            isScrollControlled: true,
-                            backgroundColor: Colors.transparent,
-                            builder: (context) => BookingModal(
-                              tutorName: (profile['full_name'] ??
-                                      l10n.noNameAvailable)
-                                  .toString(),
-                              tutorImage: (profile['image'] ??
-                                      AppImages.placeHolderImage)
-                                  .toString(),
-                              subjects: validSubjects,
-                              tutorId: t['id'],
-                              subjectId: selectedSubjectId,
-                            ),
-                          ).then((_) {
-                            _loadFavorites();
-                          });
+                          ReservationTutorProfileScreen
+                              .openInstantTutoringSelector(
+                            context,
+                            tutorId: (t['id'] ?? '').toString(),
+                            tutorName: (profile['full_name'] ??
+                                    t['name'] ??
+                                    l10n.noNameAvailable)
+                                .toString(),
+                            subjects: validSubjects,
+                          );
                         },
                         tutorProfession: validSubjectNames.isNotEmpty
                             ? validSubjectNames.first

@@ -8,7 +8,7 @@ import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-final String baseUrl = 'https://classgoapp.com/api';
+final String baseUrl = 'http://192.168.0.145:8000/api';
 class TokenExpiredException implements Exception {
   final String message =
       "Tu sesión ha expirado. Por favor, inicia sesión de nuevo.";
@@ -3183,30 +3183,53 @@ Future<Map<String, dynamic>> deleteTutorQrMethod(
 }
 
 /// 1. Iniciar búsqueda en el radar (Crear Batch)
+/// Si tutorId es null: modo broadcast (varios tutores)
+/// Si tutorId tiene valor: modo directo (un tutor específico)
 Future<Map<String, dynamic>> startRadarSearch(
-    String subjectId, String token) async {
+  String subjectId,
+  String token, {
+  int? tutorId,  // ← NUEVO: Para tutoría directa
+}) async {
   try {
+    // ✅ Incluir tutor_id si viene (modo directo)
+    final bodyData = {'subject_id': subjectId};
+    if (tutorId != null) {
+      bodyData['tutor_id'] = tutorId.toString();
+    }
+
     final response = await http.post(
       Uri.parse('$baseUrl/batches/start'),
       headers: {
         'Accept': 'application/json',
+        'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
       },
-      body: {'subject_id': subjectId},
+      body: json.encode(bodyData),
     );
 
     if (response.statusCode == 200 || response.statusCode == 201) {
       final data = json.decode(response.body);
       if (data['success'] == true) {
+        // ✅ Agregar info de modo directo
+        data['is_direct'] = data['direct'] == true || tutorId != null;
+        data['target_tutor_id'] = data['target_tutor_id'] ?? tutorId;
         return data;
       } else {
-        throw Exception('Backend rechazó la solicitud.');
+        throw Exception(data['message'] ?? 'Backend rechazó la solicitud.');
       }
     } else {
-      throw Exception('Error al iniciar radar. Código: ${response.statusCode}');
+      String errorMsg = 'Error al iniciar la solicitud (${response.statusCode}).';
+      try {
+        final errData = json.decode(response.body);
+        if (errData is Map && errData['message'] != null) {
+          errorMsg = errData['message'].toString();
+        }
+      } catch (_) {}
+      throw Exception(errorMsg);
     }
   } catch (e) {
-    throw Exception('Error de conexión al iniciar radar: $e');
+    final msg = e.toString().replaceFirst('Exception: ', '');
+    throw Exception(msg);
   }
 }
 
@@ -4162,11 +4185,12 @@ Future<Map<String, dynamic>> updateAttachment(
     late final http.Response response;
 
     if (hasFile) {
-      final request = http.MultipartRequest('PUT', uri);
+      final request = http.MultipartRequest('POST', uri);
       request.headers.addAll({
         'Authorization': 'Bearer $token',
         'Accept': 'application/json',
       });
+      request.fields['_method'] = 'PUT';
 
       final mimeType = lookupMimeType(file.path);
       final mimeParts = mimeType?.split('/');
@@ -4282,5 +4306,120 @@ Future<Map<String, dynamic>> downloadAttachment(
       'success': false,
       'message': 'Error de conexión: $e',
     };
+  }
+}
+
+
+// ========== TUTORÍAS INSTANTÁNEAS DIRECTAS ==========
+
+/// Verificar si el estudiante puede iniciar una tutoría
+Future<Map<String, dynamic>> canStartInstantTutoring(String token) async {
+  try {
+    final uri = Uri.parse('$baseUrl/student/can-start-tutoring');
+    print('🔍 [canStartInstantTutoring] URL: $uri');
+    print('🔍 [canStartInstantTutoring] Token: ${token.substring(0, 20)}...');
+    
+    final headers = {
+      'Authorization': 'Bearer $token',
+      'Accept': 'application/json',
+    };
+
+    final response = await http.get(uri, headers: headers);
+    print('🔍 [canStartInstantTutoring] Status Code: ${response.statusCode}');
+    print('🔍 [canStartInstantTutoring] Response Body: ${response.body}');
+    
+    if (response.statusCode == 200) {
+      final decoded = json.decode(response.body);
+      print('✅ [canStartInstantTutoring] Decoded: $decoded');
+      return decoded;
+    } else {
+      print('❌ [canStartInstantTutoring] Error - Status: ${response.statusCode}');
+      print('❌ [canStartInstantTutoring] Error Body: ${response.body}');
+      return {
+        'can_start': false,
+        'reason': 'error',
+        'message': 'Error al verificar estado (código ${response.statusCode})'
+      };
+    }
+  } catch (e, stackTrace) {
+    print('🔥 [canStartInstantTutoring] Exception: $e');
+    print('🔥 [canStartInstantTutoring] StackTrace: $stackTrace');
+    return {
+      'can_start': false,
+      'reason': 'error',
+      'message': 'Error de conexión: $e'
+    };
+  }
+}
+
+/// Obtener materias de un tutor específico para tutoría instantánea
+/// Pasa ?user_id=$tutorId porque UserSubjectController::index filtra por request->user_id
+Future<List<Map<String, dynamic>>> getTutorSubjectsForInstant(String token, int tutorId) async {
+  try {
+    final uri = Uri.parse('$baseUrl/users/$tutorId/subjects?user_id=$tutorId');
+    print('🔍 [getTutorSubjectsForInstant] URL: $uri');
+    print('🔍 [getTutorSubjectsForInstant] Tutor ID: $tutorId');
+    
+    final headers = {
+      'Authorization': 'Bearer $token',
+      'Accept': 'application/json',
+    };
+
+    final response = await http.get(uri, headers: headers);
+    print('🔍 [getTutorSubjectsForInstant] Status: ${response.statusCode}');
+    
+    if (response.statusCode == 200) {
+      final data = json.decode(response.body);
+      final rawSubjects = List<Map<String, dynamic>>.from(data['data'] ?? []);
+      final seenSubjectIds = <int>{};
+      final filteredSubjects = <Map<String, dynamic>>[];
+
+      for (final item in rawSubjects) {
+        // Validar que pertenezca al tutor solicitado
+        final itemUserId = item['user_id'];
+        if (itemUserId != null && itemUserId.toString() != tutorId.toString()) {
+          continue;
+        }
+        // Validar que la materia esté activa
+        final status = item['status']?.toString().toLowerCase();
+        if (status != null && status.isNotEmpty && status != 'active') {
+          continue;
+        }
+
+        final subjectData = item['subject'] is Map
+            ? Map<String, dynamic>.from(item['subject'])
+            : <String, dynamic>{};
+        final rawId = subjectData['id'] ?? item['subject_id'] ?? item['id'];
+        final subjectId = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+        final subjectName = (subjectData['name'] ?? item['name'] ?? '').toString().trim();
+
+        if (subjectId == null || subjectName.isEmpty) continue;
+        if (seenSubjectIds.contains(subjectId)) continue;
+        seenSubjectIds.add(subjectId);
+
+        filteredSubjects.add({
+          'id': subjectId,
+          'subject_id': subjectId,
+          'name': subjectName,
+          'user_id': tutorId,
+          'status': 'active',
+          'subject': {
+            'id': subjectId,
+            'name': subjectName,
+            'image': subjectData['image'] ?? item['image'],
+          },
+        });
+      }
+
+      print('✅ [getTutorSubjectsForInstant] Materias del tutor $tutorId: ${filteredSubjects.length}');
+      return filteredSubjects;
+    } else {
+      print('❌ [getTutorSubjectsForInstant] Error: ${response.statusCode}');
+      return [];
+    }
+  } catch (e, stackTrace) {
+    print('🔥 [getTutorSubjectsForInstant] Exception: $e');
+    print('🔥 [getTutorSubjectsForInstant] StackTrace: $stackTrace');
+    return [];
   }
 }

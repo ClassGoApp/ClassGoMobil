@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/components/role_based_navigation.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -24,6 +25,11 @@ class MainHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppBar(
       backgroundColor: AppColors.primaryGreen, // Color de fondo del AppBar
+      systemOverlayStyle: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+      ),
       automaticallyImplyLeading:
           false, // Controlado por el icono de menú personalizado
       elevation: 0, // Sin sombra

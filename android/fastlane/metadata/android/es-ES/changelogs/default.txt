@@ -1,0 +1,5 @@
+• Nueva experiencia de reserva con diseño moderno y selección rápida de materias.
+• Tutoría al instante mejorada: solicita ayuda en tiempo real con contador en vivo y acceso directo a tu clase.
+• Ahora puedes adjuntar y gestionar tus materiales de estudio en cada tutoría.
+• Mejoras visuales en fotos de tutores y búsqueda de clases más rápida.
+• Correcciones de estabilidad y mejor rendimiento general.

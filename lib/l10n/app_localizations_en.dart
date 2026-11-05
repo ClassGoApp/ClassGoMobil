@@ -123,6 +123,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarTitle => 'My Calendar';
 
   @override
+  String get googleCalendarTitle => 'Google Calendar';
+
+  @override
+  String get googleCalendarConnectSubtitle =>
+      'Connect your calendar to sync your tutoring sessions';
+
+  @override
+  String get googleCalendarConnected => 'Connected';
+
+  @override
+  String get googleCalendarNotConnected => 'Not connected';
+
+  @override
+  String get googleCalendarConnectButton => 'Connect';
+
+  @override
+  String get googleCalendarDisconnectButton => 'Disconnect';
+
+  @override
+  String get googleCalendarConnecting => 'Connecting...';
+
+  @override
+  String get googleCalendarBrowserHint =>
+      'Complete the connection in your browser and come back to the app';
+
+  @override
+  String get googleCalendarError => 'Could not connect to Google Calendar';
+
+  @override
+  String get googleCalendarDisconnected => 'Google Calendar disconnected';
+
+  @override
+  String get googleCalendarRequired =>
+      'Connect your Google Calendar to continue';
+
+  @override
   String get historyTitle => 'Tutoring History';
 
   @override

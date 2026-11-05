@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/helpers/slide_up_route.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_projects/view/tutor/student_calendar_screen.dart';
 import 'package:flutter_projects/view/tutor/student_history_screen.dart';
 import 'package:flutter_projects/view/components/main_header.dart';
 import 'package:flutter_projects/view/student/reservations/widgets/booking_modal.dart';
+import 'package:flutter_projects/services/subject_translation_service.dart';
 // removed unused imports
 
 // Normalización centralizada en view/student/services/text_normalization.dart
@@ -1265,8 +1267,10 @@ class _SearchTutorsScreenState extends State<SearchTutorsScreen> {
                   .whereType<Map>()
                   .map((subject) => Map<String, dynamic>.from(subject))
                   .toList();
+              
+              // Obtener nombres traducidos de las materias
               final validSubjectNames = validSubjects
-                  .map((subject) => (subject['name'] ?? '').toString())
+                  .map((subject) => SubjectTranslationService.getTranslation(subject, context))
                   .where((name) => name.isNotEmpty)
                   .toList();
 
@@ -1391,52 +1395,17 @@ class _SearchTutorsScreenState extends State<SearchTutorsScreen> {
                               ),
                             );
                           },
-                          onAcceptPressed: selectedMode == 'agendar'
-                              ? () {
-                                  showModalBottomSheet(
-                                    context: context,
-                                    isScrollControlled: true,
-                                    backgroundColor: Colors.transparent,
-                                    builder: (context) => BookingModal(
-                                      tutorName: profile['full_name'] ??
-                                          'No name available',
-                                      tutorImage:
-                                          highResTutorImages[tutor['id']] ??
-                                              profile['image'] ??
-                                              AppImages.placeHolderImage,
-                                      subjects: validSubjects,
-                                      tutorId: tutor['id'],
-                                      subjectId: subjectId,
-                                    ),
-                                  );
-                                }
-                              : () {
-                                  // Acción para tutoría instantánea (como antes)
-                                  showModalBottomSheet(
-                                    context: context,
-                                    isScrollControlled: true,
-                                    backgroundColor: Colors.transparent,
-                                    builder: (context) => Container(
-                                      margin: EdgeInsets.only(top: 60),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.darkBlue,
-                                        borderRadius: BorderRadius.vertical(
-                                            top: Radius.circular(24)),
-                                      ),
-                                      child: InstantTutoringScreen(
-                                        tutorName: profile['full_name'] ??
-                                            'No name available',
-                                        tutorImage:
-                                            highResTutorImages[tutor['id']] ??
-                                                profile['image'] ??
-                                                AppImages.placeHolderImage,
-                                        subjects: validSubjects,
-                                        tutorId: tutor['id'],
-                                        subjectId: subjectId,
-                                      ),
-                                    ),
-                                  );
-                                },
+                          onAcceptPressed: () {
+                            _searchFocusNode.unfocus();
+                            ReservationTutorProfileScreen
+                                .openInstantTutoringSelector(
+                              context,
+                              tutorId: tutor['id'].toString(),
+                              tutorName:
+                                  profile['full_name'] ?? 'No name available',
+                              subjects: validSubjects,
+                            );
+                          },
                           tutorProfession: validSubjectNames.isNotEmpty
                               ? validSubjectNames.first
                               : l10n.professionNotAvailable,
@@ -1517,9 +1486,12 @@ class _SearchTutorsScreenState extends State<SearchTutorsScreen> {
                           subjectsString: validSubjectNames.join(', '),
                           matchedSubjects:
                               (keyword != null && keyword!.trim().isNotEmpty)
-                                  ? validSubjectNames
-                                      .where((s) => normalize(s)
-                                          .contains(normalize(keyword!)))
+                                  ? validSubjects
+                                      .where((s) => SubjectTranslationService
+                                          .matchesKeyword(s, keyword))
+                                      .map((s) => SubjectTranslationService
+                                          .getTranslation(s, context))
+                                      .where((name) => name.isNotEmpty)
                                       .toList()
                                   : null,
                           searchKeyword: keyword,
@@ -1572,56 +1544,63 @@ class _SearchTutorsScreenState extends State<SearchTutorsScreen> {
 
     // buildProfileIcon() eliminado por no ser usado
 
-    return PopScope(
-      canPop: Navigator.canPop(context) && !isLoading,
-      child: Scaffold(
-        resizeToAvoidBottomInset:
-            false, // Evita que la barra suba con el teclado
-        key: _scaffoldKey,
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        body: Stack(
-          children: [
-            Column(
-              children: [
-                MainHeader(
-                  showMenuButton: false,
-                  showProfileButton: false,
-                  showBackButton: true,
-                  onMenuPressed: () {
-                    _scaffoldKey.currentState?.openDrawer();
-                  },
-                  onProfilePressed: () {
-                    _onItemTapped(2);
-                  },
-                ),
-                Expanded(
-                  child: PageView(
-                    controller: _pageController,
-                    physics: NeverScrollableScrollPhysics(),
-                    onPageChanged: (index) {
-                      setState(() {
-                        selectedIndex = index;
-                      });
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+      ),
+      child: PopScope(
+        canPop: Navigator.canPop(context) && !isLoading,
+        child: Scaffold(
+          resizeToAvoidBottomInset:
+              false, // Evita que la barra suba con el teclado
+          key: _scaffoldKey,
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+          body: Stack(
+            children: [
+              Column(
+                children: [
+                  MainHeader(
+                    showMenuButton: false,
+                    showProfileButton: false,
+                    showBackButton: true,
+                    onMenuPressed: () {
+                      _scaffoldKey.currentState?.openDrawer();
                     },
-                    children: [
-                      Column(
-                        children: [
-                          _buildFiltrosYBuscador(),
-                          Expanded(
-                            child: _buildTutoresList(l10n),
-                          ),
-                        ],
-                      ),
-                      StudentCalendarScreen(),
-                      StudentHistoryScreen(),
-                      ProfileScreen(showAppBar: true),
-                    ],
+                    onProfilePressed: () {
+                      _onItemTapped(2);
+                    },
                   ),
-                ),
-              ],
-            ),
-            // Barra de navegación gestionada por el scaffold padre (duplicado eliminado)
-          ],
+                  Expanded(
+                    child: PageView(
+                      controller: _pageController,
+                      physics: NeverScrollableScrollPhysics(),
+                      onPageChanged: (index) {
+                        setState(() {
+                          selectedIndex = index;
+                        });
+                      },
+                      children: [
+                        Column(
+                          children: [
+                            _buildFiltrosYBuscador(),
+                            Expanded(
+                              child: _buildTutoresList(l10n),
+                            ),
+                          ],
+                        ),
+                        StudentCalendarScreen(),
+                        StudentHistoryScreen(),
+                        ProfileScreen(showAppBar: true),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              // Barra de navegación gestionada por el scaffold padre (duplicado eliminado)
+            ],
+          ),
         ),
       ),
     );

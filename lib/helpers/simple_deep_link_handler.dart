@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_projects/l10n/app_localizations.dart';
+import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/view/auth/email_verification_screen.dart';
 import 'package:flutter_projects/view/auth/login_screen.dart';
+import 'package:provider/provider.dart';
 
 class SimpleDeepLinkHandler {
   /// Maneja los deep links de verificación de forma simple
@@ -17,6 +20,55 @@ class SimpleDeepLinkHandler {
       print('  - host: ${uri.host}');
       print('  - path: ${uri.path}');
       print('  - queryParameters: ${uri.queryParameters}');
+
+      // ---------------------------------------------------------------------
+      // Google Calendar: classgo://calendar-success / classgo://calendar-error
+      // Viene del callback del backend tras conectar el calendario.
+      // NUNCA debe mandar al LoginScreen.
+      // ---------------------------------------------------------------------
+      final isCalendarSuccess =
+          uri.host == 'calendar-success' || uri.path == '/calendar-success';
+      final isCalendarError =
+          uri.host == 'calendar-error' || uri.path == '/calendar-error';
+
+      if (uri.scheme == 'classgo' && (isCalendarSuccess || isCalendarError)) {
+        print('SimpleDeepLinkHandler: deep link de Google Calendar detectado');
+
+        final auth = Provider.of<AuthProvider>(context, listen: false);
+
+        // Si la app se abrió en frío (proceso cerrado durante el OAuth), la
+        // sesión aún no está cargada. No mostramos un error falso: la tarjeta
+        // de Google Calendar refresca el estado cuando se monta.
+        if (auth.token == null) {
+          print('SimpleDeepLinkHandler: token aún no disponible, se ignora');
+          return;
+        }
+
+        await auth.refreshCalendarStatus(force: true);
+
+        if (context.mounted) {
+          final l10n = AppLocalizations.of(context);
+          final connected = auth.calendarConnected;
+
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  connected
+                      ? (l10n?.googleCalendarConnected ??
+                          'Google Calendar conectado')
+                      : (l10n?.googleCalendarError ??
+                          'No se pudo conectar con Google Calendar'),
+                ),
+                backgroundColor:
+                    connected ? const Color(0xFF34A853) : const Color(0xFFEA4335),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        }
+        return;
+      }
 
       // Manejar tanto el custom scheme como el dominio
       bool isVerificationLink = false;
