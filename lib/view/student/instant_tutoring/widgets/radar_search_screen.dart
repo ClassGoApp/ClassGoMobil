@@ -424,6 +424,7 @@ class _RadarSearchScreenState extends State<RadarSearchScreen>
                             tutor: tutor,
                             subjectName: widget.subjectName,
                             bookingId: resultado['booking_id'],
+                            batchId: int.tryParse(_logicController.batchId ?? ''),
                           ),
                         ),
                       );

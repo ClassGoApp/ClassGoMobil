@@ -10,9 +10,9 @@ class TutorResponse {
     required this.id,
     required this.name,
     required this.avatarUrl,
-    required this.isVerified,
+    this.isVerified = false,
     required this.pricePerHour,
-    required this.rating,
+    this.rating = 5.0,
   });
 }
 

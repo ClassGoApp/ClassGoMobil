@@ -1,8 +1,10 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/logic/payment_controller.dart';
+import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Modelos y Controladores
 import 'tutor_model.dart';
@@ -16,12 +18,16 @@ class StudentPaymentScreen extends StatefulWidget {
   final String subjectName;
   final String companyQrUrl;
   final int bookingId;
+  final int? batchId;
+  final String? amount;
 
   const StudentPaymentScreen({
     Key? key,
     required this.tutor,
     required this.subjectName,
     required this.bookingId,
+    this.batchId,
+    this.amount,
     this.companyQrUrl = 'assets/images/cobro.jpeg',
   }) : super(key: key);
 
@@ -40,6 +46,20 @@ class _StudentPaymentScreenState extends State<StudentPaymentScreen> {
     super.initState();
     _logicController = PaymentController();
     _pageController = PageController();
+    _autoSavePendingLocally();
+  }
+
+  Future<void> _autoSavePendingLocally() async {
+    try {
+      await ActiveInstantTutoringCard.saveActivePaymentLocally(
+        batchId: widget.batchId?.toString() ?? '',
+        bookingId: widget.bookingId,
+        subjectName: widget.subjectName,
+        subjectId: '',
+        secondsLeft: 300,
+        tutor: widget.tutor,
+      );
+    } catch (_) {}
   }
 
   @override
@@ -47,6 +67,100 @@ class _StudentPaymentScreenState extends State<StudentPaymentScreen> {
     _pageController.dispose();
     _logicController.dispose(); // Cancela los timers automáticamente
     super.dispose();
+  }
+
+  Future<void> _savePendingAndExit() async {
+    await _autoSavePendingLocally();
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _cancelPaymentAndExit() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token') ?? '';
+      if (widget.batchId != null && token.isNotEmpty) {
+        await cancelRadarSearch(widget.batchId!, token);
+      }
+      await ActiveInstantTutoringCard.clearActiveBatchLocally();
+    } catch (_) {}
+    if (mounted) {
+      _showToast('Reserva cancelada. El tutor ha sido liberado.');
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _handleBackNavigation() async {
+    if (_logicController.isSubmitting || _logicController.isWaitingForTutor) {
+      return;
+    }
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            '¿Deseas salir del pago?',
+            style: TextStyle(fontFamily: _kTitleFont, fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+          content: Text(
+            'Tu solicitud de tutoría con ${widget.tutor.name} permanecerá activa durante los próximos 5 minutos para que puedas retomarla.',
+            style: const TextStyle(fontFamily: _kBodyFont, fontSize: 14, color: Color(0xFF64748B)),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          actions: [
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, 'cancel'),
+                    child: const Text('Cancelar reserva', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.brandBlue,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, 'stay'),
+                    child: const Text('Seguir pagando', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Navigator.pop(ctx, 'leave'),
+                child: const Text('Salir y retomar luego', style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+
+    if (action == 'stay' || action == null) {
+      return;
+    }
+
+    if (action == 'cancel') {
+      await _cancelPaymentAndExit();
+    } else if (action == 'leave') {
+      await _savePendingAndExit();
+    }
   }
 
   void _showToast(String message, {bool isError = false}) {
@@ -121,54 +235,65 @@ class _StudentPaymentScreenState extends State<StudentPaymentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _logicController,
-      builder: (context, _) {
-        if (_logicController.isWaitingForTutor) {
-          return const Scaffold(
-            backgroundColor: AppColors.backgroundLight,
-            body: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CircularProgressIndicator(color: AppColors.brandBlue, strokeWidth: 4),
-                  SizedBox(height: 24),
-                  Text("Comprobante enviado ✅", style: TextStyle(fontFamily: _kTitleFont, fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-                  SizedBox(height: 12),
-                  Text("Esperando a que el tutor inicie el aula...", style: TextStyle(fontFamily: _kBodyFont, fontSize: 16, color: AppColors.brandOrange)),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return Scaffold(
-          backgroundColor: AppColors.backgroundLight,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            title: const Text('Finalizar Proceso', style: TextStyle(fontFamily: _kTitleFont, color: AppColors.brandBlue, fontWeight: FontWeight.bold)),
-            centerTitle: true,
-            iconTheme: const IconThemeData(color: AppColors.brandBlue),
-          ),
-          body: Column(
-            children: [
-              _buildHeaderSteps(),
-              Expanded(
-                child: PageView(
-                  controller: _pageController,
-                  onPageChanged: (index) => setState(() => _currentPage = index),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        await _handleBackNavigation();
+      },
+      child: ListenableBuilder(
+        listenable: _logicController,
+        builder: (context, _) {
+          if (_logicController.isWaitingForTutor) {
+            return const Scaffold(
+              backgroundColor: AppColors.backgroundLight,
+              body: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _buildQRPage(),      // Página 1
-                    _buildReceiptPage(), // Página 2
+                    CircularProgressIndicator(color: AppColors.brandBlue, strokeWidth: 4),
+                    SizedBox(height: 24),
+                    Text("Comprobante enviado ✅", style: TextStyle(fontFamily: _kTitleFont, fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+                    SizedBox(height: 12),
+                    Text("Esperando a que el tutor inicie el aula...", style: TextStyle(fontFamily: _kBodyFont, fontSize: 16, color: AppColors.brandOrange)),
                   ],
                 ),
               ),
-              _buildBottomButton(),
-            ],
-          ),
-        );
-      },
+            );
+          }
+
+          return Scaffold(
+            backgroundColor: AppColors.backgroundLight,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back_rounded, color: AppColors.brandBlue),
+                onPressed: _handleBackNavigation,
+              ),
+              title: const Text('Finalizar Proceso', style: TextStyle(fontFamily: _kTitleFont, color: AppColors.brandBlue, fontWeight: FontWeight.bold)),
+              centerTitle: true,
+              iconTheme: const IconThemeData(color: AppColors.brandBlue),
+            ),
+            body: Column(
+              children: [
+                _buildHeaderSteps(),
+                Expanded(
+                  child: PageView(
+                    controller: _pageController,
+                    onPageChanged: (index) => setState(() => _currentPage = index),
+                    children: [
+                      _buildQRPage(),      // Página 1
+                      _buildReceiptPage(), // Página 2
+                    ],
+                  ),
+                ),
+                _buildBottomButton(),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -295,51 +420,71 @@ class _StudentPaymentScreenState extends State<StudentPaymentScreen> {
       decoration: const BoxDecoration(color: AppColors.backgroundLight),
       child: SafeArea(
         top: false,
-        child: ElevatedButton(
-          // Si está enviando o no hay imagen, bloqueamos el botón
-          onPressed: _logicController.isSubmitting || _logicController.receiptImage == null 
-            ? null 
-            : () {
-                _logicController.submitPayment(
-                  bookingId: widget.bookingId,
-                  onTutorAccepted: (meetLink) {
-                    if (mounted) {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => BookingSuccessScreen(
-                            tutor: widget.tutor,
-                            subjectName: widget.subjectName,
-                            meetingLink: meetLink,
-                          ),
-                        ),
-                      );
-                    }
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ElevatedButton(
+              // Si está enviando o no hay imagen, bloqueamos el botón
+              onPressed: _logicController.isSubmitting || _logicController.receiptImage == null 
+                ? null 
+                : () {
+                    _logicController.submitPayment(
+                      bookingId: widget.bookingId,
+                      onTutorAccepted: (meetLink) async {
+                        await ActiveInstantTutoringCard.clearActiveBatchLocally();
+                        if (mounted) {
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => BookingSuccessScreen(
+                                tutor: widget.tutor,
+                                subjectName: widget.subjectName,
+                                meetingLink: meetLink,
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      // RECHAZO: Expiró el tiempo o el tutor lo canceló
+                      onTutorRejected: () async {
+                        await ActiveInstantTutoringCard.clearActiveBatchLocally();
+                        if (mounted) {
+                          _showToast("La tutoría fue cancelada o expiró el tiempo.", isError: true);
+                          Navigator.pop(context);
+                        }
+                      },
+                      // ERROR DE RED
+                      onError: (error) {
+                        _showToast(error, isError: true);
+                      }
+                    );
                   },
-                  // RECHAZO: Expiró el tiempo o el tutor lo canceló
-                  onTutorRejected: () {
-                    if (mounted) {
-                      _showToast("La tutoría fue cancelada o expiró el tiempo.", isError: true);
-                      Navigator.pop(context);
-                    }
-                  },
-                  // ERROR DE RED
-                  onError: (error) {
-                    _showToast(error, isError: true);
-                  }
-                );
-              },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.brandBlue,
-            disabledBackgroundColor: AppColors.brandBlue.withOpacity(0.5),
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            elevation: 0,
-            minimumSize: const Size(double.infinity, 60),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          ),
-          child: _logicController.isSubmitting
-              ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: AppColors.whiteColor, strokeWidth: 3))
-              : const Text("Confirmar Pago", style: TextStyle(fontFamily: _kBodyFont, color: AppColors.whiteColor, fontSize: 17, fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandBlue,
+                disabledBackgroundColor: AppColors.brandBlue.withOpacity(0.5),
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                elevation: 0,
+                minimumSize: const Size(double.infinity, 60),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              child: _logicController.isSubmitting
+                  ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: AppColors.whiteColor, strokeWidth: 3))
+                  : const Text("Confirmar Pago", style: TextStyle(fontFamily: _kBodyFont, color: AppColors.whiteColor, fontSize: 17, fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _logicController.isSubmitting ? null : _handleBackNavigation,
+              child: const Text(
+                "Cancelar solicitud",
+                style: TextStyle(
+                  fontFamily: _kBodyFont,
+                  color: Colors.redAccent,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

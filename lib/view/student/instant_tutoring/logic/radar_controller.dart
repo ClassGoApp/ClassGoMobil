@@ -298,7 +298,30 @@ class RadarController extends ChangeNotifier {
       final token = prefs.getString('token') ?? '';
       final res = await reserveTutor(int.parse(batchId!), itemId, token);
       if (res['success'] == true) {
-        await ActiveInstantTutoringCard.clearActiveBatchLocally();
+        final bookingId = res['booking_id'] is int
+            ? res['booking_id'] as int
+            : int.tryParse(res['booking_id']?.toString() ?? '') ?? 0;
+
+        final selectedTutor = acceptedTutors.firstWhere(
+          (t) => t.id == itemId,
+          orElse: () => TutorResponse(
+            id: itemId,
+            name: tutorName ?? 'Tutor',
+            avatarUrl: '',
+            pricePerHour: '${res['precio'] ?? '0.00'} Bs',
+          ),
+        );
+
+        if (bookingId > 0 && batchId != null) {
+          await ActiveInstantTutoringCard.saveActivePaymentLocally(
+            batchId: batchId!,
+            bookingId: bookingId,
+            subjectId: subjectId,
+            subjectName: subjectName,
+            secondsLeft: 300,
+            tutor: selectedTutor,
+          );
+        }
       }
       return res;
     } finally {

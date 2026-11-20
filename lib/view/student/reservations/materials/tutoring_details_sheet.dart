@@ -15,6 +15,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/student_payment_screen.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/tutor_model.dart';
 
 /// Bottom Sheet 1: detalle de una tutoría con sus archivos adjuntos.
 ///
@@ -607,6 +609,82 @@ class _TutoringDetailsSheetState extends State<TutoringDetailsSheet> {
                   icon: const Icon(Icons.copy_rounded,
                       color: AppColors.chevronGrey, size: 20),
                   onPressed: () => _copyMeetLink(l10n),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (widget.meetingLink.trim().isEmpty && !past && ((widget.status ?? '').trim().toLowerCase() == '2' || (widget.status ?? '').trim().toLowerCase().contains('pendient'))) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFFF7ED), Color(0xFFFFEDD5)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFFB8500).withOpacity(0.4), width: 1.2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: const [
+                    Icon(Icons.payment_rounded, color: Color(0xFFFB8500), size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Pago pendiente de confirmación',
+                      style: TextStyle(
+                        fontFamily: AppFonts.heading,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Color(0xFF9A3412),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Sube o confirma tu comprobante de pago para habilitar el enlace de la clase.',
+                  style: TextStyle(fontFamily: AppFonts.body, fontSize: 12, color: Color(0xFF78350F)),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFB8500),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => StudentPaymentScreen(
+                            tutor: TutorResponse(
+                              id: 0,
+                              name: widget.subtitle,
+                              avatarUrl: '',
+                              pricePerHour: '',
+                            ),
+                            subjectName: widget.title,
+                            bookingId: widget.bookingId,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                    label: const Text(
+                      'Retomar Pago QR',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
                 ),
               ],
             ),

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/widgets/radar_search_screen.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/student_payment_screen.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/tutor_model.dart';
 import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
 import 'package:flutter_projects/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,6 +77,32 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
     await _checkActiveSession();
 
     if (_activeBatch != null && mounted) {
+      if (_activeBatch!['phase'] == 'payment_pending' && _activeBatch!['booking_id'] != null) {
+        final tutorName = _activeBatch!['tutor_name']?.toString() ?? 'Tutor';
+        final bookingId = int.tryParse(_activeBatch!['booking_id'].toString()) ?? 0;
+        final subjectName = _activeBatch!['subject_name']?.toString() ?? 'Tutoría al instante';
+        final tutor = TutorResponse(
+          id: int.tryParse(_activeBatch!['accepted_item_id']?.toString() ?? '') ?? 0,
+          name: tutorName,
+          avatarUrl: '',
+          pricePerHour: '',
+        );
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => StudentPaymentScreen(
+              tutor: tutor,
+              subjectName: subjectName,
+              bookingId: bookingId,
+              batchId: int.tryParse(_activeBatch!['batch_id']?.toString() ?? ''),
+            ),
+          ),
+        ).then((_) {
+          _checkActiveSession();
+        });
+        return;
+      }
+
       final subjectId = _activeBatch!['subject_id'].toString();
       final savedSubName = _activeBatch!['direct_subject_name']?.toString();
       final subjectName = (savedSubName != null && savedSubName.isNotEmpty)
@@ -286,6 +314,32 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
     if (_isCheckingActive) return;
 
     if (_activeBatch != null) {
+      if (_activeBatch!['phase'] == 'payment_pending' && _activeBatch!['booking_id'] != null) {
+        final tutorName = _activeBatch!['tutor_name']?.toString() ?? 'Tutor';
+        final bookingId = int.tryParse(_activeBatch!['booking_id'].toString()) ?? 0;
+        final subjectName = _activeBatch!['subject_name']?.toString() ?? 'Tutoría al instante';
+        final tutor = TutorResponse(
+          id: int.tryParse(_activeBatch!['accepted_item_id']?.toString() ?? '') ?? 0,
+          name: tutorName,
+          avatarUrl: '',
+          pricePerHour: '',
+        );
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => StudentPaymentScreen(
+              tutor: tutor,
+              subjectName: subjectName,
+              bookingId: bookingId,
+              batchId: int.tryParse(_activeBatch!['batch_id']?.toString() ?? ''),
+            ),
+          ),
+        ).then((_) {
+          _checkActiveSession();
+        });
+        return;
+      }
+
       final activeSubjectId = _activeBatch!['subject_id'].toString();
       final savedSubName = _activeBatch!['direct_subject_name']?.toString();
       final activeSubjectName =

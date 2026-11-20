@@ -4,10 +4,13 @@ import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/view/student/dashboard_student.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/widgets/radar_search_screen.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/student_payment_screen.dart';
+import 'package:flutter_projects/view/student/instant_tutoring/widgets/tutor_model.dart';
 import 'package:flutter_projects/view/student/reservations/services/reservations_service.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class ActiveInstantTutoringCard extends StatefulWidget {
   const ActiveInstantTutoringCard({super.key});
@@ -18,6 +21,29 @@ class ActiveInstantTutoringCard extends StatefulWidget {
 
   static void notifyRefresh() {
     refreshNotifier.value++;
+  }
+
+  static Future<void> saveActivePaymentLocally({
+    required String batchId,
+    required int bookingId,
+    required String subjectName,
+    required String subjectId,
+    required int secondsLeft,
+    required TutorResponse tutor,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int expiresAtMs =
+        DateTime.now().millisecondsSinceEpoch + (secondsLeft.clamp(1, 300) * 1000);
+    await prefs.setString('active_payment_batch_id', batchId);
+    await prefs.setInt('active_payment_booking_id', bookingId);
+    await prefs.setString('active_payment_subject_name', subjectName);
+    await prefs.setString('active_payment_subject_id', subjectId);
+    await prefs.setInt('active_payment_expires_at_ms', expiresAtMs);
+    await prefs.setInt('active_payment_tutor_id', tutor.id);
+    await prefs.setString('active_payment_tutor_name', tutor.name);
+    await prefs.setString('active_payment_tutor_price', tutor.pricePerHour);
+    await prefs.setString('active_payment_tutor_avatar', tutor.avatarUrl);
+    notifyRefresh();
   }
 
   static Future<void> saveActiveBatchLocally({
@@ -64,6 +90,15 @@ class ActiveInstantTutoringCard extends StatefulWidget {
     await prefs.remove('active_direct_tutor_id');
     await prefs.remove('active_direct_tutor_name');
     await prefs.remove('active_direct_subject_name');
+    await prefs.remove('active_payment_batch_id');
+    await prefs.remove('active_payment_booking_id');
+    await prefs.remove('active_payment_subject_name');
+    await prefs.remove('active_payment_subject_id');
+    await prefs.remove('active_payment_expires_at_ms');
+    await prefs.remove('active_payment_tutor_id');
+    await prefs.remove('active_payment_tutor_name');
+    await prefs.remove('active_payment_tutor_price');
+    await prefs.remove('active_payment_tutor_avatar');
     notifyRefresh();
   }
 
@@ -435,59 +470,179 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
       }
 
       // 1) Mostrar inmediatamente desde caché local (0 ms de espera al volver atrás)
-      final String cachedBatchId =
-          prefs.getString('active_instant_batch_id') ?? '';
-      final int cachedExpiresMs =
-          prefs.getInt('active_instant_expires_at_ms') ?? 0;
+      final int cachedPaymentBookingId =
+          prefs.getInt('active_payment_booking_id') ?? 0;
+      final int cachedPaymentExpiresMs =
+          prefs.getInt('active_payment_expires_at_ms') ?? 0;
       final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      final int localRemainingSecs = ((cachedExpiresMs - nowMs) / 1000).round();
+      final int paymentRemainingSecs =
+          ((cachedPaymentExpiresMs - nowMs) / 1000).round();
 
-      if (cachedBatchId.isNotEmpty && localRemainingSecs > 0 && mounted) {
-        final bool cachedIsDirect =
-            prefs.getBool('active_instant_is_direct') ?? false;
-        final String cachedSubjectId =
-            prefs.getString('active_instant_subject_id') ?? '0';
-        final String cachedSubjectName =
-            prefs.getString('active_instant_subject_name') ??
-                prefs.getString('active_direct_subject_name') ??
+      if (cachedPaymentBookingId > 0 && paymentRemainingSecs > 0 && mounted) {
+        final cachedBatchId =
+            prefs.getString('active_payment_batch_id') ?? '';
+        final cachedSubjectName =
+            prefs.getString('active_payment_subject_name') ??
                 'Tutoría al instante';
-        final int? cachedTutorId = prefs.getInt('active_direct_tutor_id');
-        final String? cachedTutorName =
-            prefs.getString('active_direct_tutor_name');
+        final cachedTutorId = prefs.getInt('active_payment_tutor_id') ?? 0;
+        final cachedTutorName =
+            prefs.getString('active_payment_tutor_name') ?? 'Tutor';
+        final cachedTutorPrice =
+            prefs.getString('active_payment_tutor_price') ?? '';
+        final cachedTutorAvatar =
+            prefs.getString('active_payment_tutor_avatar') ?? '';
 
         setState(() {
           _isVisible = true;
           _isLoading = false;
           _activeData = {
-            'type': 'batch',
+            'type': 'payment_pending',
             'data': {
               'batch_id': cachedBatchId,
-              'subject_id': cachedSubjectId,
-              'subject_name': cachedSubjectName.isNotEmpty
-                  ? cachedSubjectName
-                  : 'Tutoría al instante',
-              'is_direct': cachedIsDirect,
-              'direct_tutor_id': cachedTutorId,
-              'direct_tutor_name': cachedTutorName,
+              'booking_id': cachedPaymentBookingId,
+              'subject_name': cachedSubjectName,
+              'tutor_id': cachedTutorId,
+              'tutor_name': cachedTutorName,
+              'tutor_price': cachedTutorPrice,
+              'tutor_avatar': cachedTutorAvatar,
+              'seconds_left': paymentRemainingSecs,
             },
           };
         });
-        _startCountdown(localRemainingSecs);
+        _startCountdown(paymentRemainingSecs);
+      } else {
+        final String cachedBatchId =
+            prefs.getString('active_instant_batch_id') ?? '';
+        final int cachedExpiresMs =
+            prefs.getInt('active_instant_expires_at_ms') ?? 0;
+        final int localRemainingSecs =
+            ((cachedExpiresMs - nowMs) / 1000).round();
+
+        if (cachedBatchId.isNotEmpty && localRemainingSecs > 0 && mounted) {
+          final bool cachedIsDirect =
+              prefs.getBool('active_instant_is_direct') ?? false;
+          final String cachedSubjectId =
+              prefs.getString('active_instant_subject_id') ?? '0';
+          final String cachedSubjectName =
+              prefs.getString('active_instant_subject_name') ??
+                  prefs.getString('active_direct_subject_name') ??
+                  'Tutoría al instante';
+          final int? cachedTutorId = prefs.getInt('active_direct_tutor_id');
+          final String? cachedTutorName =
+              prefs.getString('active_direct_tutor_name');
+
+          setState(() {
+            _isVisible = true;
+            _isLoading = false;
+            _activeData = {
+              'type': 'batch',
+              'data': {
+                'batch_id': cachedBatchId,
+                'subject_id': cachedSubjectId,
+                'subject_name': cachedSubjectName.isNotEmpty
+                    ? cachedSubjectName
+                    : 'Tutoría al instante',
+                'is_direct': cachedIsDirect,
+                'direct_tutor_id': cachedTutorId,
+                'direct_tutor_name': cachedTutorName,
+              },
+            };
+          });
+          _startCountdown(localRemainingSecs);
+        }
       }
 
       // 2) Sincronizar con el servidor en segundo plano
       final batchResult = await checkActiveBatch(token);
 
       if (batchResult['active'] == true) {
+        final String phase = (batchResult['phase'] ?? '').toString();
+
+        if (phase == 'payment_pending') {
+          final rawSeconds = batchResult['seconds_left'];
+          int secs = 300;
+          if (rawSeconds is num) {
+            secs = rawSeconds.toInt();
+          } else if (rawSeconds != null) {
+            secs = int.tryParse(rawSeconds.toString()) ?? 300;
+          }
+          if (secs <= 0) {
+            await ActiveInstantTutoringCard.clearActiveBatchLocally();
+            if (mounted) setState(() { _activeData = null; _isLoading = false; });
+            return;
+          }
+
+          final bookingId = int.tryParse(batchResult['booking_id']?.toString() ?? '') ?? 0;
+          final tutorName = batchResult['tutor_name']?.toString() ?? 'Tutor';
+          final subjectName = batchResult['subject_name']?.toString() ?? 'Tutoría al instante';
+          final batchId = (batchResult['batch_id'] ?? '').toString();
+
+          setState(() {
+            _activeData = {
+              'type': 'payment_pending',
+              'data': {
+                'batch_id': batchId,
+                'booking_id': bookingId,
+                'subject_name': subjectName,
+                'tutor_name': tutorName,
+                'tutor_id': batchResult['accepted_user_id'] ?? batchResult['target_tutor_id'],
+                'seconds_left': secs,
+              },
+            };
+            _isLoading = false;
+            _isVisible = true;
+          });
+          _startCountdown(secs);
+          return;
+        }
+
+        if (phase == 'meet_ready') {
+          final bookingId = int.tryParse(batchResult['booking_id']?.toString() ?? '') ?? 0;
+          final meetingLink = (batchResult['meeting_link'] ?? '').toString();
+          final tutorName = batchResult['tutor_name']?.toString() ?? 'Tutor';
+          final subjectName = batchResult['subject_name']?.toString() ?? 'Tutoría al instante';
+          final rawSeconds = batchResult['seconds_left'];
+          int secs = 1200;
+          if (rawSeconds is num) {
+            secs = rawSeconds.toInt();
+          } else if (rawSeconds != null) {
+            secs = int.tryParse(rawSeconds.toString()) ?? 1200;
+          }
+          if (secs <= 0) {
+            await ActiveInstantTutoringCard.clearActiveBatchLocally();
+            if (mounted) setState(() { _activeData = null; _isLoading = false; });
+            return;
+          }
+
+          setState(() {
+            _activeData = {
+              'type': 'meet_ready',
+              'data': {
+                'booking_id': bookingId,
+                'meeting_link': meetingLink,
+                'subject_name': subjectName,
+                'tutor_name': tutorName,
+                'seconds_left': secs,
+              },
+            };
+            _isLoading = false;
+            _isVisible = true;
+          });
+          _startCountdown(secs);
+          return;
+        }
+
         final String currentBatchId =
             (batchResult['batch_id'] ?? batchResult['id'] ?? '').toString();
         final String savedDirectBatchId =
             prefs.getString('active_direct_batch_id') ?? '';
+        final String cachedInstantBatchId =
+            prefs.getString('active_instant_batch_id') ?? '';
 
         final bool isDirect = batchResult['target_tutor_id'] != null ||
             (currentBatchId.isNotEmpty &&
                 currentBatchId == savedDirectBatchId) ||
-            (currentBatchId == cachedBatchId &&
+            (currentBatchId == cachedInstantBatchId &&
                 (prefs.getBool('active_instant_is_direct') ?? false));
 
         int? directTutorId;
@@ -544,11 +699,7 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
 
         if (!mounted) return;
         if (secs <= 0) {
-          await prefs.remove('active_instant_batch_id');
-          await prefs.remove('active_instant_subject_id');
-          await prefs.remove('active_instant_subject_name');
-          await prefs.remove('active_instant_expires_at_ms');
-          await prefs.remove('active_instant_is_direct');
+          await ActiveInstantTutoringCard.clearActiveBatchLocally();
           setState(() {
             _activeData = null;
             _isLoading = false;
@@ -567,15 +718,7 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
         return;
       }
 
-      await prefs.remove('active_instant_batch_id');
-      await prefs.remove('active_instant_subject_id');
-      await prefs.remove('active_instant_subject_name');
-      await prefs.remove('active_instant_expires_at_ms');
-      await prefs.remove('active_instant_is_direct');
-      await prefs.remove('active_direct_batch_id');
-      await prefs.remove('active_direct_tutor_id');
-      await prefs.remove('active_direct_tutor_name');
-      await prefs.remove('active_direct_subject_name');
+      await ActiveInstantTutoringCard.clearActiveBatchLocally();
 
       if (!mounted) return;
       _countdownTimer?.cancel();
@@ -597,15 +740,46 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
       return const SizedBox.shrink();
     }
 
+    final cardType = _activeData!['type'] ?? 'batch';
     final batchData = _activeData!['data'] ?? {};
     final subjectName = (batchData['subject_name'] ?? 'Materia').toString();
     final bool isDirect = batchData['is_direct'] == true;
-    final String? directTutorName = batchData['direct_tutor_name']?.toString();
-    final String statusHeader = isDirect
-        ? (directTutorName != null && directTutorName.trim().isNotEmpty
-            ? 'Esperando a ${directTutorName.trim()}'
-            : 'Esperando respuesta del tutor')
-        : 'Buscando tutor';
+    final String? directTutorName =
+        batchData['direct_tutor_name']?.toString() ?? batchData['tutor_name']?.toString();
+
+    String statusHeader;
+    Color primaryColor;
+    Color gradientStart;
+    Color gradientEnd;
+    IconData leadingIcon;
+
+    if (cardType == 'payment_pending') {
+      statusHeader = 'Pago QR Pendiente';
+      primaryColor = const Color(0xFFFB8500);
+      gradientStart = const Color(0xFFFFF7ED);
+      gradientEnd = const Color(0xFFFFEDD5);
+      leadingIcon = Icons.qr_code_2_rounded;
+    } else if (cardType == 'meet_ready') {
+      statusHeader = 'Tutoría Activa';
+      primaryColor = const Color(0xFF10B981);
+      gradientStart = const Color(0xFFECFDF5);
+      gradientEnd = const Color(0xFFD1FAE5);
+      leadingIcon = Icons.videocam_rounded;
+    } else {
+      statusHeader = isDirect
+          ? (directTutorName != null && directTutorName.trim().isNotEmpty
+              ? 'Esperando a ${directTutorName.trim()}'
+              : 'Esperando respuesta del tutor')
+          : 'Buscando tutor';
+      primaryColor = const Color(0xFFFB8500);
+      gradientStart = const Color(0xFFFFF7ED);
+      gradientEnd = const Color(0xFFFED7AA);
+      leadingIcon = Icons.bolt_rounded;
+    }
+
+    final String displayName = directTutorName != null && directTutorName.trim().isNotEmpty
+        ? '$subjectName • $directTutorName'
+        : subjectName;
 
     return AnimatedOpacity(
       opacity: _isVisible ? 1.0 : 0.0,
@@ -613,19 +787,19 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFF7ED), Color(0xFFFED7AA)],
+          gradient: LinearGradient(
+            colors: [gradientStart, gradientEnd],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: const Color(0xFFFB8500).withOpacity(0.35),
+            color: primaryColor.withOpacity(0.35),
             width: 1.2,
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFB8500).withOpacity(0.18),
+              color: primaryColor.withOpacity(0.18),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -645,15 +819,15 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFB8500), Color(0xFFFF6B00)],
+                      gradient: LinearGradient(
+                        colors: [primaryColor, primaryColor.withOpacity(0.85)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(
-                      Icons.bolt_rounded,
+                    child: Icon(
+                      leadingIcon,
                       color: Colors.white,
                       size: 24,
                     ),
@@ -669,11 +843,15 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                         Row(
                           children: [
                             Icon(
-                              isDirect
-                                  ? Icons.person_search_rounded
-                                  : Icons.radar_rounded,
+                              cardType == 'payment_pending'
+                                  ? Icons.payment_rounded
+                                  : (cardType == 'meet_ready'
+                                      ? Icons.play_circle_fill_rounded
+                                      : (isDirect
+                                          ? Icons.person_search_rounded
+                                          : Icons.radar_rounded)),
                               size: 14,
-                              color: const Color(0xFFEA580C),
+                              color: primaryColor,
                             ),
                             const SizedBox(width: 5),
                             Flexible(
@@ -681,10 +859,10 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                                 statusHeader,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFFEA580C),
+                                  color: primaryColor,
                                 ),
                               ),
                             ),
@@ -692,13 +870,15 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          subjectName,
+                          displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF78350F),
+                            color: cardType == 'meet_ready'
+                                ? const Color(0xFF065F46)
+                                : const Color(0xFF78350F),
                           ),
                         ),
                       ],
@@ -713,25 +893,32 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF78350F).withOpacity(0.1),
+                      color: (cardType == 'meet_ready'
+                              ? const Color(0xFF065F46)
+                              : const Color(0xFF78350F))
+                          .withOpacity(0.1),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.timer_outlined,
                           size: 15,
-                          color: Color(0xFF78350F),
+                          color: cardType == 'meet_ready'
+                              ? const Color(0xFF065F46)
+                              : const Color(0xFF78350F),
                         ),
                         const SizedBox(width: 4),
                         Text(
                           _formatCountdown(_remainingSeconds),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF78350F),
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            color: cardType == 'meet_ready'
+                                ? const Color(0xFF065F46)
+                                : const Color(0xFF78350F),
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
@@ -745,12 +932,14 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                     onTap: () {
                       setState(() => _isVisible = false);
                     },
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
                       child: Icon(
                         Icons.close_rounded,
                         size: 18,
-                        color: Color(0xFF78350F),
+                        color: cardType == 'meet_ready'
+                            ? const Color(0xFF065F46)
+                            : const Color(0xFF78350F),
                       ),
                     ),
                   ),
@@ -764,7 +953,51 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
   }
 
   void _navigateToActiveTutoring(BuildContext context) {
+    final cardType = _activeData!['type'] ?? 'batch';
     final batchData = _activeData!['data'] ?? {};
+
+    if (cardType == 'payment_pending') {
+      final tutor = TutorResponse(
+        id: batchData['tutor_id'] is int
+            ? batchData['tutor_id']
+            : (int.tryParse(batchData['tutor_id']?.toString() ?? '') ?? 0),
+        name: (batchData['tutor_name'] ?? 'Tutor').toString(),
+        avatarUrl: (batchData['tutor_avatar'] ?? '').toString(),
+        pricePerHour: (batchData['tutor_price'] ?? '').toString(),
+      );
+      final bookingId = batchData['booking_id'] is int
+          ? batchData['booking_id']
+          : (int.tryParse(batchData['booking_id']?.toString() ?? '') ?? 0);
+      final batchId = int.tryParse(batchData['batch_id']?.toString() ?? '');
+      final subjectName = (batchData['subject_name'] ?? 'Tutoría al instante').toString();
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => StudentPaymentScreen(
+            tutor: tutor,
+            subjectName: subjectName,
+            bookingId: bookingId,
+            batchId: batchId,
+          ),
+        ),
+      ).then((_) {
+        if (mounted) _checkActiveTutoring();
+      });
+      return;
+    }
+
+    if (cardType == 'meet_ready') {
+      final meetUrl = (batchData['meeting_link'] ?? '').toString().trim();
+      if (meetUrl.isNotEmpty) {
+        final uri = Uri.tryParse(meetUrl.startsWith('http') ? meetUrl : 'https://$meetUrl');
+        if (uri != null) {
+          launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      }
+      return;
+    }
+
     final subjectId = batchData['subject_id']?.toString() ?? '0';
     final subjectName = batchData['subject_name'] ?? 'Tutoría al instante';
     final int secondsLeft = _remainingSeconds.clamp(1, 300);

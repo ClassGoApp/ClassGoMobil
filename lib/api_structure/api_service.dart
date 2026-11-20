@@ -8,7 +8,7 @@ import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-final String baseUrl = 'http://192.168.0.145:8000/api';
+final String baseUrl = 'https://classgoapp.com/api';
 class TokenExpiredException implements Exception {
   final String message =
       "Tu sesión ha expirado. Por favor, inicia sesión de nuevo.";
@@ -3191,10 +3191,14 @@ Future<Map<String, dynamic>> startRadarSearch(
   int? tutorId,  // ← NUEVO: Para tutoría directa
 }) async {
   try {
-    // ✅ Incluir tutor_id si viene (modo directo)
-    final bodyData = {'subject_id': subjectId};
-    if (tutorId != null) {
-      bodyData['tutor_id'] = tutorId.toString();
+    final int parsedSubjectId = int.tryParse(subjectId.toString()) ?? 0;
+    if (parsedSubjectId <= 0) {
+      throw Exception('ID de materia inválido.');
+    }
+    // ✅ Incluir tutor_id numérico si viene (modo directo)
+    final Map<String, dynamic> bodyData = {'subject_id': parsedSubjectId};
+    if (tutorId != null && tutorId > 0) {
+      bodyData['tutor_id'] = tutorId;
     }
 
     final response = await http.post(
@@ -3348,8 +3352,8 @@ Future<Map<String, dynamic>> reserveTutor(
       if (data['success'] == true) {
         return {
           'success': true,
-          'booking_id': data['booking_id'] ?? data['booking']['id'],
-          'precio': data['session_fee'] ?? data['booking']['session_fee'],
+          'booking_id': data['booking_id'] ?? data['booking']?['id'],
+          'precio': data['session_fee'] ?? data['booking']?['session_fee'],
           'ttlMinutes': data['ttlMinutes'],
           'expiresAt': data['expiresAt'],
         };
@@ -3360,11 +3364,11 @@ Future<Map<String, dynamic>> reserveTutor(
         };
       }
     }
-    // Errores controlados por Laravel (403, 404, 409)
-    else if (response.statusCode == 409) {
-      return {'success': false, 'message': data['message']};
+    // Errores controlados por Laravel (403, 404, 409, 422)
+    else if (response.statusCode == 409 || response.statusCode == 403 || response.statusCode == 404 || response.statusCode == 422) {
+      return {'success': false, 'message': data['message'] ?? 'Error en la solicitud (${response.statusCode})'};
     } else {
-      throw Exception('Error en el servidor. Código: ${response.statusCode}');
+      return {'success': false, 'message': data['message'] ?? 'Error en el servidor. Código: ${response.statusCode}'};
     }
   } catch (e) {
     return {'success': false, 'message': 'Error de conexión al reservar: $e'};
@@ -4185,12 +4189,11 @@ Future<Map<String, dynamic>> updateAttachment(
     late final http.Response response;
 
     if (hasFile) {
-      final request = http.MultipartRequest('POST', uri);
+      final request = http.MultipartRequest('PUT', uri);
       request.headers.addAll({
         'Authorization': 'Bearer $token',
         'Accept': 'application/json',
       });
-      request.fields['_method'] = 'PUT';
 
       final mimeType = lookupMimeType(file.path);
       final mimeParts = mimeType?.split('/');
