@@ -14,6 +14,7 @@ import 'package:flutter_projects/view/student/reservations/widgets/tutor_reviews
 import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/widgets/radar_search_screen.dart';
 import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ReservationTutorProfileScreen extends StatefulWidget {
@@ -1373,6 +1374,21 @@ class _ReservationTutorProfileScreenState
         return;
       }
 
+      // Validar términos y condiciones
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final userData = authProvider.userData;
+      final bool hasAcceptedTerms = userData?['user']?['terms_accepted'] == true ||
+          userData?['user']?['terms_accepted_at'] != null;
+
+      if (!hasAcceptedTerms) {
+        CustomToast.show(
+          context,
+          'Debes aceptar los términos y condiciones de tutoría al instante para continuar.',
+          isWarning: true,
+        );
+        return;
+      }
+
       // Validar que el estudiante no tenga ya una tutoría en curso en este horario
       final hasConflict =
           await ActiveInstantTutoringCard.checkAndShowActiveSessionModal(
@@ -1728,6 +1744,21 @@ class _ReservationTutorProfileScreenState
                                   onPressed: isSubmitting
                                       ? null
                                       : () async {
+                                          final authProvider = Provider.of<AuthProvider>(parentContext, listen: false);
+                                          final userData = authProvider.userData;
+                                          final bool hasAcceptedTerms = userData?['user']?['terms_accepted'] == true ||
+                                              userData?['user']?['terms_accepted_at'] != null;
+
+                                          if (!hasAcceptedTerms) {
+                                             Navigator.pop(ctx);
+                                             CustomToast.show(
+                                               parentContext,
+                                               'Debes aceptar los términos y condiciones de tutoría al instante para continuar.',
+                                               isWarning: true,
+                                             );
+                                             return;
+                                          }
+
                                           setModalState(() {
                                             isSubmitting = true;
                                             modalError = null;

@@ -2,6 +2,11 @@ import 'package:flutter_projects/api_structure/api_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter_projects/provider/auth_provider.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_projects/view/student/dashboard_student.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/widgets/radar_search_screen.dart';
 import 'package:flutter_projects/view/student/instant_tutoring/widgets/student_payment_screen.dart';
@@ -103,24 +108,32 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
         return;
       }
 
-      final subjectId = _activeBatch!['subject_id'].toString();
-      final savedSubName = _activeBatch!['direct_subject_name']?.toString();
-      final subjectName = (savedSubName != null && savedSubName.isNotEmpty)
-          ? savedSubName
-          : _getSubjectNameFromId(subjectId);
-      final rawSeconds = _activeBatch!['seconds_left'];
-      final int secondsToPass = (rawSeconds is num) ? rawSeconds.toInt() : 300;
+      if (_activeBatch!['phase'] == 'meet_ready') {
+        // En curso: No lanzar radar de búsqueda
+        return;
+      }
 
-      _navegarAlRadar(
-        subjectName,
-        subjectId,
-        secondsToPass,
-        isRecovered: true,
-        initialBatchId: _activeBatch!['batch_id']?.toString(),
-        isDirect: _activeBatch!['is_direct'] == true,
-        tutorId: _activeBatch!['direct_tutor_id'] as int?,
-        tutorName: _activeBatch!['direct_tutor_name']?.toString(),
-      );
+      if (_activeBatch!['phase'] == 'searching' || _activeBatch!['phase'] == 'waiting_tutor') {
+        final subjectId = _activeBatch!['subject_id'].toString();
+        final savedSubName = _activeBatch!['direct_subject_name']?.toString();
+        final subjectName = (savedSubName != null && savedSubName.isNotEmpty)
+            ? savedSubName
+            : _getSubjectNameFromId(subjectId);
+        final rawSeconds = _activeBatch!['seconds_left'];
+        final int secondsToPass = (rawSeconds is num) ? rawSeconds.toInt() : 300;
+
+        _navegarAlRadar(
+          subjectName,
+          subjectId,
+          secondsToPass,
+          isRecovered: true,
+          initialBatchId: _activeBatch!['batch_id']?.toString(),
+          isDirect: _activeBatch!['is_direct'] == true,
+          tutorId: _activeBatch!['direct_tutor_id'] as int?,
+          tutorName: _activeBatch!['direct_tutor_name']?.toString(),
+        );
+        return;
+      }
     }
   }
 
@@ -313,7 +326,32 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
 
     if (_isCheckingActive) return;
 
+    // 1. Validar términos y condiciones
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final userData = authProvider.userData;
+    final bool hasAcceptedTerms = userData?['user']?['terms_accepted'] == true ||
+        userData?['user']?['terms_accepted_at'] != null;
+
+    if (!hasAcceptedTerms) {
+      CustomToast.show(
+        context,
+        'Debes aceptar los términos y condiciones de tutoría al instante para continuar.',
+        isWarning: true,
+      );
+      return;
+    }
+
     if (_activeBatch != null) {
+      if (_activeBatch!['phase'] == 'meet_ready') {
+        final tutorName = _activeBatch!['tutor_name']?.toString() ?? 'tu tutor';
+        CustomToast.show(
+          context,
+          'Ya tienes una tutoría activa en curso con $tutorName. Espera a que termine para solicitar otra.',
+          isWarning: true,
+        );
+        return;
+      }
+
       if (_activeBatch!['phase'] == 'payment_pending' && _activeBatch!['booking_id'] != null) {
         final tutorName = _activeBatch!['tutor_name']?.toString() ?? 'Tutor';
         final bookingId = int.tryParse(_activeBatch!['booking_id'].toString()) ?? 0;
@@ -340,30 +378,33 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
         return;
       }
 
-      final activeSubjectId = _activeBatch!['subject_id'].toString();
-      final savedSubName = _activeBatch!['direct_subject_name']?.toString();
-      final activeSubjectName =
-          (savedSubName != null && savedSubName.isNotEmpty)
-              ? savedSubName
-              : _getSubjectNameFromId(activeSubjectId);
+      if (_activeBatch!['phase'] == 'searching' || _activeBatch!['phase'] == 'waiting_tutor') {
+        final activeSubjectId = _activeBatch!['subject_id'].toString();
+        final savedSubName = _activeBatch!['direct_subject_name']?.toString();
+        final activeSubjectName =
+            (savedSubName != null && savedSubName.isNotEmpty)
+                ? savedSubName
+                : _getSubjectNameFromId(activeSubjectId);
 
-      final rawSeconds = _activeBatch!['seconds_left'];
-      final int secondsToPass = (rawSeconds is num) ? rawSeconds.toInt() : 300;
-      final String? activeBatchId = _activeBatch!['batch_id']?.toString();
+        final rawSeconds = _activeBatch!['seconds_left'];
+        final int secondsToPass = (rawSeconds is num) ? rawSeconds.toInt() : 300;
+        final String? activeBatchId = _activeBatch!['batch_id']?.toString();
 
-      _navegarAlRadar(
-        activeSubjectName,
-        activeSubjectId,
-        secondsToPass,
-        isRecovered: true,
-        initialBatchId: activeBatchId,
-        isDirect: _activeBatch!['is_direct'] == true,
-        tutorId: _activeBatch!['direct_tutor_id'] as int?,
-        tutorName: _activeBatch!['direct_tutor_name']?.toString(),
-      );
-    } else {
-      _confirmarYNavegarAlRadar(context, materiaName, materiaId);
+        _navegarAlRadar(
+          activeSubjectName,
+          activeSubjectId,
+          secondsToPass,
+          isRecovered: true,
+          initialBatchId: activeBatchId,
+          isDirect: _activeBatch!['is_direct'] == true,
+          tutorId: _activeBatch!['direct_tutor_id'] as int?,
+          tutorName: _activeBatch!['direct_tutor_name']?.toString(),
+        );
+        return;
+      }
     }
+
+    _confirmarYNavegarAlRadar(context, materiaName, materiaId);
   }
 
   void _navegarAlRadar(
@@ -548,6 +589,113 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (_activeBatch != null && _activeBatch!['phase'] == 'meet_ready') ...[
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 20),
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(18),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.12),
+                                        blurRadius: 16,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF10B981).withOpacity(0.2),
+                                              borderRadius: BorderRadius.circular(20),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.circle, color: Color(0xFF10B981), size: 8),
+                                                SizedBox(width: 6),
+                                                Text(
+                                                  'CLASE EN CURSO',
+                                                  style: TextStyle(
+                                                    color: Color(0xFF10B981),
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                    letterSpacing: 0.5,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'Tienes una tutoría activa con ${_activeBatch!['tutor_name'] ?? 'tu tutor'}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Materia: ${_activeBatch!['subject_name'] ?? 'Tutoría al instante'}',
+                                        style: const TextStyle(
+                                          color: Color(0xFF94A3B8),
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Row(
+                                        children: [
+                                          if (_activeBatch!['meeting_link'] != null && _activeBatch!['meeting_link'].toString().isNotEmpty)
+                                            Expanded(
+                                              child: ElevatedButton.icon(
+                                                onPressed: () async {
+                                                  final url = Uri.parse(_activeBatch!['meeting_link'].toString());
+                                                  if (await canLaunchUrl(url)) {
+                                                    await launchUrl(url, mode: LaunchMode.externalApplication);
+                                                  }
+                                                },
+                                                icon: const Icon(Icons.videocam_rounded, size: 18, color: Colors.white),
+                                                label: const Text('Entrar a Clase', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor: const Color(0xFF0284C7),
+                                                  foregroundColor: Colors.white,
+                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                                ),
+                                              ),
+                                            ),
+                                          const SizedBox(width: 10),
+                                          OutlinedButton(
+                                            onPressed: () {
+                                              DashboardStudent.goToHomeAndRefresh();
+                                            },
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: Colors.white,
+                                              side: const BorderSide(color: Color(0xFF475569)),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                                            ),
+                                            child: const Text('Inicio', style: TextStyle(fontSize: 13)),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                               Text(
                                 l10n.whatSubjectNeedHelp,
                                 style: Theme.of(context)

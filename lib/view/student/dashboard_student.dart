@@ -221,9 +221,36 @@ class _DashboardStudentState extends State<DashboardStudent>
     }
   }
 
-  void changeTab(int index) {
+  void changeTab(int index) async {
+    if (index == 2) {
+      // 1. Validar si el estudiante aceptó términos y condiciones
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final userData = authProvider.userData;
+      final bool hasAcceptedTerms = userData?['user']?['terms_accepted'] == true ||
+          userData?['user']?['terms_accepted_at'] != null;
+
+      if (!hasAcceptedTerms) {
+        CustomToast.show(
+          context,
+          'Debes aceptar los términos y condiciones de tutoría al instante para continuar.',
+          isWarning: true,
+        );
+        return;
+      }
+
+      // 2. Validar si ya tiene una tutoría activa en curso o conflicto de horario
+      final hasConflict =
+          await ActiveInstantTutoringCard.checkAndShowActiveSessionModal(context);
+      if (hasConflict) {
+        return;
+      }
+    }
+
+    if (!mounted) return;
     setState(() => _selectedIndex = index);
-    _pageController.jumpToPage(index);
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(index);
+    }
     if (index == 0) {
       ActiveInstantTutoringCard.notifyRefresh();
       _loadRecentReservations();
