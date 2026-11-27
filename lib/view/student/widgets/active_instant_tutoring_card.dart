@@ -30,15 +30,31 @@ class ActiveInstantTutoringCard extends StatefulWidget {
     required String subjectId,
     required int secondsLeft,
     required TutorResponse tutor,
+    int? expiresAtMs,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final int expiresAtMs =
-        DateTime.now().millisecondsSinceEpoch + (secondsLeft.clamp(1, 300) * 1000);
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int existingExpiresMs =
+        prefs.getInt('active_payment_expires_at_ms') ?? 0;
+    final int existingBookingId =
+        prefs.getInt('active_payment_booking_id') ?? 0;
+
+    int finalExpiresAtMs;
+    if (expiresAtMs != null && expiresAtMs > nowMs) {
+      finalExpiresAtMs = expiresAtMs;
+    } else if (existingBookingId == bookingId && existingExpiresMs > nowMs) {
+      // ✅ Preservar el cronómetro existente si ya está en curso y es para el mismo booking
+      finalExpiresAtMs = existingExpiresMs;
+    } else {
+      finalExpiresAtMs =
+          nowMs + (secondsLeft.clamp(1, 300) * 1000);
+    }
+
     await prefs.setString('active_payment_batch_id', batchId);
     await prefs.setInt('active_payment_booking_id', bookingId);
     await prefs.setString('active_payment_subject_name', subjectName);
     await prefs.setString('active_payment_subject_id', subjectId);
-    await prefs.setInt('active_payment_expires_at_ms', expiresAtMs);
+    await prefs.setInt('active_payment_expires_at_ms', finalExpiresAtMs);
     await prefs.setInt('active_payment_tutor_id', tutor.id);
     await prefs.setString('active_payment_tutor_name', tutor.name);
     await prefs.setString('active_payment_tutor_price', tutor.pricePerHour);
@@ -54,14 +70,30 @@ class ActiveInstantTutoringCard extends StatefulWidget {
     bool isDirect = false,
     int? tutorId,
     String? tutorName,
+    int? expiresAtMs,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final int expiresAtMs =
-        DateTime.now().millisecondsSinceEpoch + (secondsLeft.clamp(1, 300) * 1000);
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int existingExpiresMs =
+        prefs.getInt('active_instant_expires_at_ms') ?? 0;
+    final String existingBatchId =
+        prefs.getString('active_instant_batch_id') ?? '';
+
+    int finalExpiresAtMs;
+    if (expiresAtMs != null && expiresAtMs > nowMs) {
+      finalExpiresAtMs = expiresAtMs;
+    } else if (existingBatchId == batchId && existingExpiresMs > nowMs) {
+      // ✅ Preservar el cronómetro existente si ya está corriendo para este batch
+      finalExpiresAtMs = existingExpiresMs;
+    } else {
+      finalExpiresAtMs =
+          nowMs + (secondsLeft.clamp(1, 300) * 1000);
+    }
+
     await prefs.setString('active_instant_batch_id', batchId);
     await prefs.setString('active_instant_subject_id', subjectId);
     await prefs.setString('active_instant_subject_name', subjectName);
-    await prefs.setInt('active_instant_expires_at_ms', expiresAtMs);
+    await prefs.setInt('active_instant_expires_at_ms', finalExpiresAtMs);
     await prefs.setBool('active_instant_is_direct', isDirect);
 
     if (isDirect) {
@@ -424,30 +456,52 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
     _checkActiveTutoring();
   }
 
-  void _startCountdown(int initialSeconds) {
+  int? _targetExpiresMs;
+
+  void _startCountdown(int initialSeconds, {int? targetExpiresMs, int maxClamp = 300}) {
     _countdownTimer?.cancel();
-    _remainingSeconds = initialSeconds.clamp(0, 300);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    if (targetExpiresMs != null && targetExpiresMs > nowMs) {
+      _targetExpiresMs = targetExpiresMs;
+    } else {
+      _targetExpiresMs =
+          nowMs + (initialSeconds.clamp(1, maxClamp) * 1000);
+    }
+
+    _remainingSeconds = ((_targetExpiresMs! - nowMs) / 1000).ceil();
     if (_remainingSeconds <= 0) {
-      setState(() {
-        _activeData = null;
-      });
+      if (mounted) {
+        setState(() {
+          _remainingSeconds = 0;
+          _activeData = null;
+        });
+      }
       return;
     }
+
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
       }
-      if (_remainingSeconds <= 1) {
+      final currentNow = DateTime.now().millisecondsSinceEpoch;
+      final calculatedRemaining =
+          ((_targetExpiresMs! - currentNow) / 1000).ceil();
+
+      if (calculatedRemaining <= 0) {
         timer.cancel();
         setState(() {
           _remainingSeconds = 0;
           _activeData = null;
         });
+        ActiveInstantTutoringCard.clearActiveBatchLocally();
       } else {
-        setState(() {
-          _remainingSeconds--;
-        });
+        if (_remainingSeconds != calculatedRemaining) {
+          setState(() {
+            _remainingSeconds = calculatedRemaining;
+          });
+        }
       }
     });
   }
@@ -509,7 +563,8 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
             },
           };
         });
-        _startCountdown(paymentRemainingSecs);
+        _startCountdown(paymentRemainingSecs,
+            targetExpiresMs: cachedPaymentExpiresMs);
       } else {
         final String cachedBatchId =
             prefs.getString('active_instant_batch_id') ?? '';
@@ -548,7 +603,8 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
               },
             };
           });
-          _startCountdown(localRemainingSecs);
+          _startCountdown(localRemainingSecs,
+              targetExpiresMs: cachedExpiresMs);
         }
       }
 
@@ -559,22 +615,49 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
         final String phase = (batchResult['phase'] ?? '').toString();
 
         if (phase == 'payment_pending') {
-          final rawSeconds = batchResult['seconds_left'];
-          int secs = 300;
-          if (rawSeconds is num) {
-            secs = rawSeconds.toInt();
-          } else if (rawSeconds != null) {
-            secs = int.tryParse(rawSeconds.toString()) ?? 300;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          int? backendTargetMs;
+          if (batchResult['expires_at_ms'] != null) {
+            backendTargetMs =
+                int.tryParse(batchResult['expires_at_ms'].toString());
+          } else if (batchResult['expires_at'] != null) {
+            backendTargetMs = DateTime.tryParse(
+                    batchResult['expires_at'].toString())
+                ?.millisecondsSinceEpoch;
           }
+
+          int secs;
+          if (backendTargetMs != null && backendTargetMs > now) {
+            secs = ((backendTargetMs - now) / 1000).ceil();
+          } else {
+            final rawSeconds = batchResult['seconds_left'];
+            secs = (rawSeconds is num)
+                ? rawSeconds.toInt()
+                : (int.tryParse(rawSeconds?.toString() ?? '') ?? 300);
+            backendTargetMs = now + (secs * 1000);
+          }
+
           if (secs <= 0) {
             await ActiveInstantTutoringCard.clearActiveBatchLocally();
-            if (mounted) setState(() { _activeData = null; _isLoading = false; });
+            if (mounted) {
+              setState(() {
+                _activeData = null;
+                _isLoading = false;
+              });
+            }
             return;
           }
 
-          final bookingId = int.tryParse(batchResult['booking_id']?.toString() ?? '') ?? 0;
-          final tutorName = batchResult['tutor_name']?.toString() ?? 'Tutor';
-          final subjectName = batchResult['subject_name']?.toString() ?? 'Tutoría al instante';
+          await prefs.setInt(
+              'active_payment_expires_at_ms', backendTargetMs);
+
+          final bookingId =
+              int.tryParse(batchResult['booking_id']?.toString() ?? '') ??
+                  0;
+          final tutorName =
+              batchResult['tutor_name']?.toString() ?? 'Tutor';
+          final subjectName =
+              batchResult['subject_name']?.toString() ?? 'Tutoría al instante';
           final batchId = (batchResult['batch_id'] ?? '').toString();
 
           setState(() {
@@ -585,34 +668,61 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
                 'booking_id': bookingId,
                 'subject_name': subjectName,
                 'tutor_name': tutorName,
-                'tutor_id': batchResult['accepted_user_id'] ?? batchResult['target_tutor_id'],
+                'tutor_id': batchResult['accepted_user_id'] ??
+                    batchResult['target_tutor_id'],
                 'seconds_left': secs,
               },
             };
             _isLoading = false;
             _isVisible = true;
           });
-          _startCountdown(secs);
+          _startCountdown(secs, targetExpiresMs: backendTargetMs);
           return;
         }
 
         if (phase == 'meet_ready') {
-          final bookingId = int.tryParse(batchResult['booking_id']?.toString() ?? '') ?? 0;
-          final meetingLink = (batchResult['meeting_link'] ?? '').toString();
-          final tutorName = batchResult['tutor_name']?.toString() ?? 'Tutor';
-          final subjectName = batchResult['subject_name']?.toString() ?? 'Tutoría al instante';
-          final rawSeconds = batchResult['seconds_left'];
-          int secs = 1200;
-          if (rawSeconds is num) {
-            secs = rawSeconds.toInt();
-          } else if (rawSeconds != null) {
-            secs = int.tryParse(rawSeconds.toString()) ?? 1200;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          int? backendTargetMs;
+          if (batchResult['expires_at_ms'] != null) {
+            backendTargetMs =
+                int.tryParse(batchResult['expires_at_ms'].toString());
+          } else if (batchResult['expires_at'] != null) {
+            backendTargetMs = DateTime.tryParse(
+                    batchResult['expires_at'].toString())
+                ?.millisecondsSinceEpoch;
           }
+
+          int secs;
+          if (backendTargetMs != null && backendTargetMs > now) {
+            secs = ((backendTargetMs - now) / 1000).ceil();
+          } else {
+            final rawSeconds = batchResult['seconds_left'];
+            secs = (rawSeconds is num)
+                ? rawSeconds.toInt()
+                : (int.tryParse(rawSeconds?.toString() ?? '') ?? 1200);
+            backendTargetMs = now + (secs * 1000);
+          }
+
           if (secs <= 0) {
             await ActiveInstantTutoringCard.clearActiveBatchLocally();
-            if (mounted) setState(() { _activeData = null; _isLoading = false; });
+            if (mounted) {
+              setState(() {
+                _activeData = null;
+                _isLoading = false;
+              });
+            }
             return;
           }
+
+          final bookingId =
+              int.tryParse(batchResult['booking_id']?.toString() ?? '') ??
+                  0;
+          final meetingLink =
+              (batchResult['meeting_link'] ?? '').toString();
+          final tutorName =
+              batchResult['tutor_name']?.toString() ?? 'Tutor';
+          final subjectName =
+              batchResult['subject_name']?.toString() ?? 'Tutoría al instante';
 
           setState(() {
             _activeData = {
@@ -628,7 +738,8 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
             _isLoading = false;
             _isVisible = true;
           });
-          _startCountdown(secs);
+          _startCountdown(secs,
+              targetExpiresMs: backendTargetMs, maxClamp: 1800);
           return;
         }
 
@@ -684,17 +795,26 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
         batchResult['subject_name'] =
             subjectName.isNotEmpty ? subjectName : 'Tutoría al instante';
 
-        final rawSeconds = batchResult['seconds_left'];
-        int secs = 300;
-        if (rawSeconds is num) {
-          secs = rawSeconds.toInt();
-        } else if (rawSeconds != null) {
-          secs = int.tryParse(rawSeconds.toString()) ?? 300;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        int? backendTargetMs;
+        if (batchResult['expires_at_ms'] != null) {
+          backendTargetMs =
+              int.tryParse(batchResult['expires_at_ms'].toString());
         } else if (batchResult['expires_at'] != null) {
-          final exp = DateTime.tryParse(batchResult['expires_at'].toString());
-          if (exp != null) {
-            secs = exp.difference(DateTime.now()).inSeconds;
-          }
+          backendTargetMs = DateTime.tryParse(
+                  batchResult['expires_at'].toString())
+              ?.millisecondsSinceEpoch;
+        }
+
+        int secs;
+        if (backendTargetMs != null && backendTargetMs > now) {
+          secs = ((backendTargetMs - now) / 1000).ceil();
+        } else {
+          final rawSeconds = batchResult['seconds_left'];
+          secs = (rawSeconds is num)
+              ? rawSeconds.toInt()
+              : (int.tryParse(rawSeconds?.toString() ?? '') ?? 300);
+          backendTargetMs = now + (secs * 1000);
         }
 
         if (!mounted) return;
@@ -707,6 +827,9 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
           return;
         }
 
+        await prefs.setInt(
+            'active_instant_expires_at_ms', backendTargetMs);
+
         setState(() {
           _activeData = {
             'type': 'batch',
@@ -714,7 +837,7 @@ class _ActiveInstantTutoringCardState extends State<ActiveInstantTutoringCard>
           };
           _isLoading = false;
         });
-        _startCountdown(secs);
+        _startCountdown(secs, targetExpiresMs: backendTargetMs);
         return;
       }
 

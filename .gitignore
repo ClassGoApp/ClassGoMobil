@@ -156,3 +156,17 @@ target/
 TEST*.xml
 classgofirebase.json
 PRUEBA_MANUAL_2.0.24.md
+/*_PRUEBA*.md
+/*CHECKLIST*.md
+/*ERRORES*.md
+/*GUIA*.md
+/*Guion*.md
+/*IMPLEMENTACION*.md
+/*RESUMEN*.md
+/*SOLUCION*.md
+/*TUTORIA*.md
+/*VERIFICACION*.md
+/ACLARACION_MATERIAS.md
+/PRUEBA_ESTO_DIEGO.md
+/QUICK_START_PRUEBAS.md
+/README_TUTORIA_DIRECTA.md

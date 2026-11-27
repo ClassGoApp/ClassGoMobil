@@ -26,6 +26,7 @@ class RadarController extends ChangeNotifier {
 
   Timer? _countdownTimer;
   Timer? _pollingTimer;
+  int? _targetExpiresMs;
 
   RadarController({
     required this.subjectId,
@@ -79,8 +80,21 @@ class RadarController extends ChangeNotifier {
 
       if (batchId != null && batchId!.isNotEmpty) {
         // El batch ya fue creado previamente (ej. desde modal de tutor directo o sesión recuperada)
+        final cachedExpiresMs = prefs.getInt('active_instant_expires_at_ms') ?? 0;
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        if (cachedExpiresMs > nowMs) {
+          _targetExpiresMs = cachedExpiresMs;
+          currentSeconds = ((cachedExpiresMs - nowMs) / 1000).ceil().clamp(0, 300);
+        }
+
         try {
           final statusData = await getBatchStatus(int.parse(batchId!), token);
+          if (statusData['expires_at_ms'] != null) {
+            final expMs = int.tryParse(statusData['expires_at_ms'].toString());
+            if (expMs != null && expMs > DateTime.now().millisecondsSinceEpoch) {
+              _targetExpiresMs = expMs;
+            }
+          }
           currentSeconds = _extractSecondsFromBackend(statusData, currentSeconds);
           final status = statusData['status']?.toString().toLowerCase() ?? '';
           if (status == 'expired' || status == 'failed' || status == 'cancelled' || currentSeconds <= 0) {
@@ -96,6 +110,7 @@ class RadarController extends ChangeNotifier {
           isDirect: isDirect,
           tutorId: tutorId,
           tutorName: tutorName,
+          expiresAtMs: _targetExpiresMs,
         );
         _startTimers(token);
         await _pollOnce(token);
@@ -115,12 +130,25 @@ class RadarController extends ChangeNotifier {
 
       final bool isAlreadyActive = data['already_active'] == true;
 
+      if (data['expires_at_ms'] != null) {
+        final expMs = int.tryParse(data['expires_at_ms'].toString());
+        if (expMs != null && expMs > DateTime.now().millisecondsSinceEpoch) {
+          _targetExpiresMs = expMs;
+        }
+      }
+
       // Sincronizar con el tiempo real de expiración del backend (5 min = 300s)
       currentSeconds = _extractSecondsFromBackend(data, initialSeconds);
 
       if (isAlreadyActive && batchId != null) {
         try {
           final statusData = await getBatchStatus(int.parse(batchId!), token);
+          if (statusData['expires_at_ms'] != null) {
+            final expMs = int.tryParse(statusData['expires_at_ms'].toString());
+            if (expMs != null && expMs > DateTime.now().millisecondsSinceEpoch) {
+              _targetExpiresMs = expMs;
+            }
+          }
           currentSeconds = _extractSecondsFromBackend(statusData, currentSeconds);
         } catch (_) {}
       }
@@ -134,6 +162,7 @@ class RadarController extends ChangeNotifier {
           isDirect: isDirect,
           tutorId: tutorId,
           tutorName: tutorName,
+          expiresAtMs: _targetExpiresMs,
         );
       }
 
@@ -228,10 +257,17 @@ class RadarController extends ChangeNotifier {
     _countdownTimer?.cancel();
     _pollingTimer?.cancel();
 
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _targetExpiresMs ??= now + (currentSeconds * 1000);
+
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (currentSeconds > 0) {
-        currentSeconds--;
-        notifyListeners();
+      final currentNow = DateTime.now().millisecondsSinceEpoch;
+      final calculated = ((_targetExpiresMs! - currentNow) / 1000).ceil();
+      if (calculated > 0) {
+        if (currentSeconds != calculated) {
+          currentSeconds = calculated.clamp(0, 300);
+          notifyListeners();
+        }
       } else {
         _triggerTimeout();
       }
