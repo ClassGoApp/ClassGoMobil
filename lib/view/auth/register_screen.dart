@@ -152,8 +152,8 @@ class _RegistrationScreenState extends State<RegistrationScreen>
     } catch (error) {
       String errorMessage = 'No se pudo registrar';
 
-      if (error is Map<String, dynamic> && error.containsKey('message')) {
-        errorMessage = error['message'];
+      if (error is Map && error.containsKey('message')) {
+        errorMessage = error['message']?.toString() ?? 'No se pudo registrar';
       } else if (error.toString().contains('HandshakeException')) {
         errorMessage =
             'Error de conexión segura. Verifica tu conexión a internet.';
@@ -161,7 +161,68 @@ class _RegistrationScreenState extends State<RegistrationScreen>
         errorMessage =
             'No se pudo conectar al servidor. Verifica tu conexión a internet.';
       } else {
-        errorMessage = error.toString();
+        errorMessage = error.toString().replaceFirst('Exception: ', '');
+      }
+
+      // Marcar campos con error devueltos por el backend (422)
+      if (error is Map && error['errors'] is Map) {
+        final Map errorsMap = error['errors'] as Map;
+        setState(() {
+          if (errorsMap.containsKey('email')) {
+            final emailErrs = errorsMap['email'];
+            if (emailErrs is List && emailErrs.isNotEmpty) {
+              _emailErrorMessage = emailErrs.first.toString();
+              _isEmailValid = false;
+            } else if (emailErrs != null) {
+              _emailErrorMessage = emailErrs.toString();
+              _isEmailValid = false;
+            }
+          }
+          if (errorsMap.containsKey('password')) {
+            final pwdErrs = errorsMap['password'];
+            if (pwdErrs is List && pwdErrs.isNotEmpty) {
+              _passwordErrorMessage = pwdErrs.first.toString();
+              _isPasswordValid = false;
+            } else if (pwdErrs != null) {
+              _passwordErrorMessage = pwdErrs.toString();
+              _isPasswordValid = false;
+            }
+          }
+          if (errorsMap.containsKey('password_confirmation')) {
+            final confirmErrs = errorsMap['password_confirmation'];
+            if (confirmErrs is List && confirmErrs.isNotEmpty) {
+              _confirmPasswordErrorMessage = confirmErrs.first.toString();
+              _isConfirmPasswordValid = false;
+            } else if (confirmErrs != null) {
+              _confirmPasswordErrorMessage = confirmErrs.toString();
+              _isConfirmPasswordValid = false;
+            }
+          }
+          if (errorsMap.containsKey('phone_number')) {
+            final phoneErrs = errorsMap['phone_number'];
+            if (phoneErrs is List && phoneErrs.isNotEmpty) {
+              _phoneNumberErrorMessage = phoneErrs.first.toString();
+              _isPhoneNumberValid = false;
+            } else if (phoneErrs != null) {
+              _phoneNumberErrorMessage = phoneErrs.toString();
+              _isPhoneNumberValid = false;
+            }
+          }
+          if (errorsMap.containsKey('first_name')) {
+            final nameErrs = errorsMap['first_name'];
+            if (nameErrs is List && nameErrs.isNotEmpty) {
+              _firstNameErrorMessage = nameErrs.first.toString();
+              _isFirstNameValid = false;
+            }
+          }
+          if (errorsMap.containsKey('last_name')) {
+            final lastErrs = errorsMap['last_name'];
+            if (lastErrs is List && lastErrs.isNotEmpty) {
+              _lastNameErrorMessage = lastErrs.first.toString();
+              _isLastNameValid = false;
+            }
+          }
+        });
       }
 
       if (mounted) {
@@ -175,22 +236,11 @@ class _RegistrationScreenState extends State<RegistrationScreen>
   }
 
   void showCustomToast(BuildContext context, String message, bool isSuccess) {
-    final overlayEntry = OverlayEntry(
-      builder: (context) => Positioned(
-        top: 1.0,
-        left: 16.0,
-        right: 16.0,
-        child: CustomToast(
-          message: message,
-          isSuccess: isSuccess,
-        ),
-      ),
+    CustomToast.show(
+      context,
+      message,
+      isSuccess: isSuccess,
     );
-
-    Overlay.of(context).insert(overlayEntry);
-    Future.delayed(const Duration(seconds: 1), () {
-      overlayEntry.remove();
-    });
   }
 
   void _validateAndSubmit() async {

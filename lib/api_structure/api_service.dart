@@ -8,7 +8,7 @@ import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-final String baseUrl = 'http://192.168.1.14:8000/api';
+final String baseUrl = 'http://192.168.0.145:8000/api';
 class TokenExpiredException implements Exception {
   final String message =
       "Tu sesión ha expirado. Por favor, inicia sesión de nuevo.";
@@ -82,77 +82,91 @@ Future<Map<String, dynamic>> registerUser(Map<String, dynamic> userData) async {
       print('Registro exitoso: $responseData');
       return responseData;
     } else if (response.statusCode == 422) {
+      String errorMessage = 'Error de validación en los datos ingresados.';
+      Map<String, dynamic>? errorsMap;
+
       try {
         final responseData = jsonDecode(response.body);
-        String errorMessage;
-        if (responseData.containsKey('message')) {
-          errorMessage = responseData['message'];
-        } else if (responseData.containsKey('errors')) {
-          errorMessage = responseData['errors']
-              .values
-              .expand((messages) => messages)
-              .join(', ');
-        } else {
-          errorMessage = 'Validation error occurred';
+        if (responseData is Map) {
+          if (responseData['errors'] is Map) {
+            errorsMap = Map<String, dynamic>.from(responseData['errors']);
+            final List<String> errorList = [];
+            for (final entry in errorsMap.entries) {
+              if (entry.value is List) {
+                errorList.addAll((entry.value as List).map((e) => e.toString()));
+              } else if (entry.value != null) {
+                errorList.add(entry.value.toString());
+              }
+            }
+            if (errorList.isNotEmpty) {
+              errorMessage = errorList.join('\n');
+            }
+          } else if (responseData['message'] != null &&
+              responseData['message'].toString().trim().isNotEmpty) {
+            errorMessage = responseData['message'].toString().trim();
+          }
         }
+      } catch (parseError) {
+        print('Error al parsear respuesta de validación: $parseError');
+        if (response.body.isNotEmpty) {
+          errorMessage = response.body;
+        }
+      }
 
-        print('Error de validación: $errorMessage');
-        throw {
-          'message': errorMessage,
-          'status': response.statusCode,
-        };
-      } catch (e) {
-        print('Error al parsear respuesta de validación: $e');
-        throw {
-          'message':
-              'Validation error occurred, but the response could not be parsed.',
-          'status': response.statusCode,
-        };
-      }
+      print('Error de validación final: $errorMessage');
+      throw <String, dynamic>{
+        'message': errorMessage,
+        'errors': errorsMap,
+        'status': response.statusCode,
+      };
     } else {
-      if (response.headers['content-type']?.contains('application/json') ??
-          false) {
-        final responseData = jsonDecode(response.body);
-        print('Error del servidor: $responseData');
-        throw {
-          'message': responseData['message'] ??
-              'An error occurred during registration',
-          'status': response.statusCode,
-        };
-      } else {
-        print('Respuesta no JSON del servidor: ${response.body}');
-        throw {
-          'message':
-              'An unexpected response was received from the server. Please try again later.',
-          'status': response.statusCode,
-        };
-      }
+      String errorMessage = 'Error del servidor (${response.statusCode})';
+      try {
+        if (response.headers['content-type']?.contains('application/json') ??
+            false) {
+          final responseData = jsonDecode(response.body);
+          if (responseData is Map && responseData['message'] != null) {
+            errorMessage = responseData['message'].toString();
+          }
+        } else if (response.body.isNotEmpty) {
+          errorMessage = response.body;
+        }
+      } catch (_) {}
+
+      print('Error del servidor: $errorMessage');
+      throw <String, dynamic>{
+        'message': errorMessage,
+        'status': response.statusCode,
+      };
     }
   } catch (e) {
     print('Error en registerUser: $e');
     print('Tipo de error: ${e.runtimeType}');
 
-    if (e is Map<String, dynamic> && e.containsKey('message')) {
+    if (e is Map && e.containsKey('message')) {
       print('Error estructurado: $e');
-      throw e;
+      throw Map<String, dynamic>.from(e);
     } else if (e.toString().contains('HandshakeException')) {
       print('Error de SSL/TLS detectado');
-      throw {
+      throw <String, dynamic>{
         'message': 'Error de conexión segura. Verifica tu conexión a internet.',
-        'status': 0
+        'status': 0,
       };
     } else if (e.toString().contains('SocketException')) {
       print('Error de conexión detectado');
-      throw {
+      throw <String, dynamic>{
         'message':
             'No se pudo conectar al servidor. Verifica tu conexión a internet.',
-        'status': 0
+        'status': 0,
       };
     } else {
       print('Error inesperado: $e');
-      throw {
-        'message':
-            'An unexpected error occurred during registration: ${e.toString()}'
+      final cleanMsg = e.toString().replaceFirst('Exception: ', '');
+      throw <String, dynamic>{
+        'message': cleanMsg.isNotEmpty
+            ? cleanMsg
+            : 'Ocurrió un error inesperado durante el registro.',
+        'status': 0,
       };
     }
   }
