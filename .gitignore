@@ -180,3 +180,6 @@ lib/api_structure/config/firebase_options.dart
 # Documentación de trabajo suelta
 /OPTIMIZATION_GUIDE.md
 /lib/**/README_*.md
+
+# Configuración del editor
+/.vscode/
