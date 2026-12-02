@@ -170,3 +170,13 @@ PRUEBA_MANUAL_2.0.24.md
 /PRUEBA_ESTO_DIEGO.md
 /QUICK_START_PRUEBAS.md
 /README_TUTORIA_DIRECTA.md
+
+# Configuración local y credenciales (no versionar)
+/local.properties
+lib/api_structure/config/firebase_options.dart
+.env.*
+!.env.example
+
+# Documentación de trabajo suelta
+/OPTIMIZATION_GUIDE.md
+/lib/**/README_*.md
