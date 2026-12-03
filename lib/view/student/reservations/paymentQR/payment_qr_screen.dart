@@ -27,6 +27,7 @@ class PaymentQRScreen extends StatefulWidget {
   final String? scheduledTime;
   final bool isScheduledBooking;
   final bool isScheduleRequest;
+  final String? tutorRequestToken;
   final String? slotId;
   final VoidCallback? onCancel;
   // Material de apoyo (foto + descripción) subido antes de crear la reserva
@@ -47,6 +48,7 @@ class PaymentQRScreen extends StatefulWidget {
     this.scheduledTime,
     this.isScheduledBooking = false,
     this.isScheduleRequest = false,
+    this.tutorRequestToken,
     this.slotId,
     this.onCancel,
     this.supportFile,
@@ -573,6 +575,9 @@ class _PaymentQRScreenState extends State<PaymentQRScreen>
         'slot_id': normalizedSlotId,
         'subject_id': widget.subjectId,
         'comprobante': _receiptImage,
+        if (widget.tutorRequestToken != null &&
+            widget.tutorRequestToken!.trim().isNotEmpty)
+          'tutor_request_token': widget.tutorRequestToken!.trim(),
       };
 
       print(

@@ -286,6 +286,7 @@ class _ScheduleRequestDetailScreenState
                 _negotiationData?['request']?['current_time']?.toString() ?? '',
             isScheduledBooking: true,
             isScheduleRequest: true,
+            tutorRequestToken: widget.token,
             slotId: null, // Custom negotiated slot
             price: basePrice20Min,
             amount: amountStr,

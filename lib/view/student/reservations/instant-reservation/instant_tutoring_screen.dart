@@ -19,6 +19,7 @@ class InstantTutoringScreen extends StatefulWidget {
   final bool isScheduledBooking;
   final String? slotId;
   final bool isScheduleRequest;
+  final String? tutorRequestToken;
   final VoidCallback? onCancel;
   final String? sessionDuration;
   final String? amount;
@@ -38,6 +39,7 @@ class InstantTutoringScreen extends StatefulWidget {
     this.slotId,
     this.price,
     this.isScheduleRequest = false,
+    this.tutorRequestToken,
     this.onCancel,
     this.sessionDuration,
     this.amount,
@@ -1066,6 +1068,8 @@ class _InstantTutoringScreenState extends State<InstantTutoringScreen>
                                             widget.isScheduledBooking,
                                         isScheduleRequest:
                                             widget.isScheduleRequest,
+                                        tutorRequestToken:
+                                            widget.tutorRequestToken,
                                         slotId: widget.slotId,
                                         onCancel: widget.onCancel,
                                         supportFile: _selectedImage,
