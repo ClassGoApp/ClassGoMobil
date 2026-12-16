@@ -25,7 +25,7 @@ class QuickActionsRow extends StatelessWidget {
           Expanded(
             child: _ActionCard(
               title: l10n.instantTutor,
-              imageAsset: 'assets/images/aguilaTI.png',
+              imageAsset: 'assets/images/aguilaTI.webp',
               fallbackIcon: Icons.flash_on_rounded,
               isHighlighted: true,
               onTap: onInstantTutorTap,
@@ -38,7 +38,7 @@ class QuickActionsRow extends StatelessWidget {
           Expanded(
             child: _ActionCard(
               title: l10n.scheduleTutoring,
-              imageAsset: 'assets/images/calendario.png',
+              imageAsset: 'assets/images/calendario.webp',
               fallbackIcon: Icons.calendar_month_rounded,
               isHighlighted: false,
               onTap: onScheduleTap,
@@ -51,7 +51,7 @@ class QuickActionsRow extends StatelessWidget {
           Expanded(
             child: _ActionCard(
               title: l10n.exploreTutors,
-              imageAsset: 'assets/images/Buscar.png',
+              imageAsset: 'assets/images/Buscar.webp',
               fallbackIcon: Icons.search_rounded,
               isHighlighted: false,
               onTap: onExploreTap,

@@ -940,7 +940,7 @@ class _PaymentQRScreenState extends State<PaymentQRScreen>
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.asset(
-                  'assets/images/cobro.jpeg',
+                  'assets/images/cobro.webp',
                   width: 200.0,
                   height: 200.0,
                   fit: BoxFit.contain,

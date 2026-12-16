@@ -30,6 +30,7 @@ import 'package:flutter_projects/view/components/animated_action_card.dart';
 import 'package:flutter_projects/view/components/pulsing_book_icon.dart';
 import 'package:flutter_projects/view/home/widgets/tutorial_carousel.dart';
 import 'package:flutter_projects/view/student/widgets/active_instant_tutoring_card.dart';
+import 'package:shimmer/shimmer.dart';
 
 class DashboardStudent extends StatefulWidget {
   static final ValueNotifier<int> goHomeRefreshNotifier =
@@ -452,47 +453,52 @@ class _DashboardStudentState extends State<DashboardStudent>
         const SizedBox(height: 8),
         Expanded(
           child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Tarjeta de recuperación de tutoría activa (se oculta si ya está visible la tarjeta en vivo "Entrar al Meet")
-                if (_getActiveLiveReservation() == null) ...[
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
-                    child: ActiveInstantTutoringCard(),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (!hasAcceptedTerms) ...[
-                  const SizedBox(height: 5),
-                  const Align(
-                    alignment: Alignment.topCenter,
-                    child: BannerTermsSection(role: 'student'),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                if (_pendingFlexibleRequests.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  ..._pendingFlexibleRequests.map(
-                    (data) => SolicitudFlexibleCard(
-                      data: data,
-                      onClose: () => _removePendingFlexibleRequest(data),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Tarjeta de recuperación de tutoría activa (se oculta si ya está visible la tarjeta en vivo "Entrar al Meet")
+                    if (_getActiveLiveReservation() == null) ...[
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
+                        child: ActiveInstantTutoringCard(),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (!hasAcceptedTerms) ...[
+                      const SizedBox(height: 5),
+                      const Align(
+                        alignment: Alignment.topCenter,
+                        child: BannerTermsSection(role: 'student'),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_pendingFlexibleRequests.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      ..._pendingFlexibleRequests.map(
+                        (data) => SolicitudFlexibleCard(
+                          data: data,
+                          onClose: () => _removePendingFlexibleRequest(data),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    _buildActiveLiveClassCard(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _buildQuickActions(l10n, theme),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                _buildActiveLiveClassCard(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _buildQuickActions(l10n, theme),
+                    const SizedBox(height: 20),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _buildRecentBookings(l10n, theme),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _buildRecentBookings(l10n, theme),
-                ),
-                const SizedBox(height: 24),
-              ],
+              ),
             ),
           ),
         ),
@@ -873,66 +879,182 @@ class _DashboardStudentState extends State<DashboardStudent>
                 : AppColors.blackColor,
           ),
         ),
-        GridView.count(
-          padding: const EdgeInsets.only(top: 16),
-          shrinkWrap: true,
-          physics: NeverScrollableScrollPhysics(),
-          crossAxisCount: 2,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-          childAspectRatio: 1.1,
-          children: [
-            AnimatedActionCard(
-              icon: Icons.search,
-              title: l10n.searchTutors,
-              subtitle: l10n.findExperts,
-              themeColor: AppColors.primaryGreen,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => SearchTutorsScreen(),
-                  ),
-                ).then((_) {
-                  if (mounted) {
-                    ActiveInstantTutoringCard.notifyRefresh();
-                    _loadRecentReservations();
-                  }
-                });
-              },
-            ),
-            AnimatedActionCard(
-              icon: Icons.calendar_today,
-              title: l10n.myBookings,
-              subtitle: l10n.viewSessions,
-              themeColor: AppColors.lightBlueColor,
-              onTap: () {
-                changeTab(1);
-              },
-            ),
-            AnimatedActionCard(
-              icon: Icons.favorite,
-              title: l10n.favorites,
-              subtitle: l10n.favoriteTutors,
-              themeColor: AppColors.favoriteRed,
-              onTap: () {
-                changeTab(3);
-              },
-            ),
-            AnimatedActionCard(
-              icon: Icons.person_rounded,
-              title: l10n.profile,
-              subtitle: l10n.profileSettings,
-              themeColor: AppColors.profilePurple,
-              onTap: () {
-                changeTab(4);
-              },
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isTablet = constraints.maxWidth >= 560;
+            final isCompactTablet =
+                isTablet && constraints.maxWidth < 760;
+            final double cardIconSize = isCompactTablet ? 30 : (isTablet ? 34 : 40);
+
+            final actionCards = [
+              AnimatedActionCard(
+                icon: Icons.search,
+                title: l10n.searchTutors,
+                subtitle: l10n.findExperts,
+                themeColor: AppColors.primaryGreen,
+                iconSize: cardIconSize,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => SearchTutorsScreen(),
+                    ),
+                  ).then((_) {
+                    if (mounted) {
+                      ActiveInstantTutoringCard.notifyRefresh();
+                      _loadRecentReservations();
+                    }
+                  });
+                },
+              ),
+              AnimatedActionCard(
+                icon: Icons.calendar_today,
+                title: l10n.myBookings,
+                subtitle: l10n.viewSessions,
+                themeColor: AppColors.lightBlueColor,
+                iconSize: cardIconSize,
+                onTap: () {
+                  changeTab(1);
+                },
+              ),
+              AnimatedActionCard(
+                icon: Icons.favorite,
+                title: l10n.favorites,
+                subtitle: l10n.favoriteTutors,
+                themeColor: AppColors.favoriteRed,
+                iconSize: cardIconSize,
+                onTap: () {
+                  changeTab(3);
+                },
+              ),
+              AnimatedActionCard(
+                icon: Icons.person_rounded,
+                title: l10n.profile,
+                subtitle: l10n.profileSettings,
+                themeColor: AppColors.profilePurple,
+                iconSize: cardIconSize,
+                onTap: () {
+                  changeTab(4);
+                },
+              ),
+            ];
+
+            if (isTablet) {
+              return GridView.builder(
+                padding: const EdgeInsets.only(top: 16),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: actionCards.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  crossAxisSpacing: isCompactTablet ? 12 : 16,
+                  mainAxisSpacing: 14,
+                  mainAxisExtent: isCompactTablet ? 156 : 162,
+                ),
+                itemBuilder: (_, i) => actionCards[i],
+              );
+            }
+
+            return GridView.count(
+              padding: const EdgeInsets.only(top: 16),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+              childAspectRatio: 1.1,
+              children: actionCards,
+            );
+          },
         ),
         const SizedBox(height: 24),
         const TutorialCarousel(),
       ],
+    );
+  }
+
+  Widget _buildRecentBookingsSkeleton(bool isDark) {
+    final baseColor =
+        isDark ? const Color(0xFF1F2B38) : const Color(0xFFE6ECF1);
+    final highlightColor =
+        isDark ? const Color(0xFF2D3F52) : const Color(0xFFF5F8FA);
+    final cardBg = isDark ? const Color(0xFF16212C) : Colors.white;
+
+    return Column(
+      children: List.generate(2, (index) {
+        return Container(
+          margin: EdgeInsets.only(bottom: index == 0 ? 12 : 0),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFE9EFF4),
+            ),
+          ),
+          child: Shimmer.fromColors(
+            baseColor: baseColor,
+            highlightColor: highlightColor,
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 150,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: baseColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 105,
+                        height: 11,
+                        decoration: BoxDecoration(
+                          color: baseColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 180,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: baseColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  width: 64,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
     );
   }
 
@@ -950,12 +1072,7 @@ class _DashboardStudentState extends State<DashboardStudent>
         ),
         const SizedBox(height: 16),
         if (_isLoadingRecentReservations)
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: CircularProgressIndicator(color: AppColors.primaryGreen),
-            ),
-          )
+          _buildRecentBookingsSkeleton(isDark)
         else if (_recentReservations.isEmpty)
           Container(
             padding: const EdgeInsets.all(20),

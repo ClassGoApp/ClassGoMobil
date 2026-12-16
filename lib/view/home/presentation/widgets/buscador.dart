@@ -9,7 +9,7 @@ class Buscador extends StatelessWidget {
     Key? key,
     this.onTap,
     this.hintText = '¿Qué materia necesitas?',
-    this.imageAsset = 'assets/images/cara.png',
+    this.imageAsset = 'assets/images/cara.webp',
   }) : super(key: key);
 
   @override

@@ -130,26 +130,22 @@ flutter:
   assets:
     - assets/images/
     - assets/svg/
-    - assets/images/bg_pattern.png
     - assets/images/logo_classgo.png
     - assets/images/ave_animada.gif
     - assets/sounds/success.mp3
     - assets/sounds/cambioEstado.mp3
-    - assets/images/rechazada.png
-    - assets/images/aguilaTI.png
-    - assets/images/calendario.png
-    - assets/images/Buscar.png
+    - assets/images/rechazada.webp
+    - assets/images/aguilaTI.webp
+    - assets/images/calendario.webp
+    - assets/images/Buscar.webp
     - assets/lottie/success.json
     - assets/animations/
-    - assets/images/home/Elipse.png
-    - assets/images/Qr-pagos.png
 
     # Team
     - assets/images/home/team/Gabriel.jpeg
     - assets/images/home/team/Jhonny.webp
-    - assets/images/home/team/Oscar.png
-    - assets/images/home/team/Mireya.png
-    - assets/images/home/team/Sebastian.png
+    - assets/images/home/team/Oscar.webp
+    - assets/images/home/team/Mireya.webp
 
     # Alianzas
     - assets/images/home/alliances/CogniKids.jpeg

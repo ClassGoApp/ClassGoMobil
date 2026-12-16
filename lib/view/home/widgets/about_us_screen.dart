@@ -480,9 +480,8 @@ class _MemberAvatar extends StatelessWidget {
   static const Map<String, String> memberImageMap = {
     'gabriel': 'assets/images/home/team/Gabriel.jpeg',
     'jhonny': 'assets/images/home/team/Jhonny.webp',
-    'oscar': 'assets/images/home/team/Oscar.png',
-    'mireya': 'assets/images/home/team/Mireya.png',
-    'sebastian': 'assets/images/home/team/Sebastian.png',
+    'oscar': 'assets/images/home/team/Oscar.webp',
+    'mireya': 'assets/images/home/team/Mireya.webp',
   };
 
   const _MemberAvatar(

@@ -203,12 +203,12 @@ class TutoringStatusCards {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.asset(
-                      'assets/images/pendienteA.png',
+                      'assets/images/pendienteA.webp',
                       fit: BoxFit.contain,
                       width: 24,
                       height: 24,
                       errorBuilder: (context, error, stackTrace) {
-                        print('❌ Error cargando imagen pendienteA.png: $error');
+                        print('❌ Error cargando imagen pendienteA.webp: $error');
                         return Icon(
                           Icons.pending_actions,
                           color: AppColors.lightBlueColor,
@@ -425,12 +425,12 @@ class TutoringStatusCards {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.asset(
-                      'assets/images/aceptadaA.png',
+                      'assets/images/aceptadaA.webp',
                       fit: BoxFit.contain,
                       width: 24,
                       height: 24,
                       errorBuilder: (context, error, stackTrace) {
-                        print('❌ Error cargando imagen aceptadaA.png: $error');
+                        print('❌ Error cargando imagen aceptadaA.webp: $error');
                         return Icon(
                           Icons.check_circle,
                           color: AppColors.lightBlueColor,
@@ -638,12 +638,12 @@ class TutoringStatusCards {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.asset(
-                      'assets/images/rechazada.png',
+                      'assets/images/rechazada.webp',
                       fit: BoxFit.contain,
                       width: 24,
                       height: 24,
                       errorBuilder: (context, error, stackTrace) {
-                        print('❌ Error cargando imagen rechazada.png: $error');
+                        print('❌ Error cargando imagen rechazada.webp: $error');
                         return Icon(
                           Icons.cancel,
                           color: AppColors.lightBlueColor,

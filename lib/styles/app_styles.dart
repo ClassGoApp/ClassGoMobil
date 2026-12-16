@@ -226,7 +226,7 @@ class AppTheme {
 class AppImages {
   static const String logoespecial = 'assets/svg/tugoespecial.svg';
   static const String logo = 'assets/svg/app_logo.svg';
-  static const String icon = 'assets/images/app_logo.png';
+  static const String icon = 'assets/images/app_logo.webp';
   static const String splash = 'assets/svg/splash_image.svg';
   static const String flag = 'assets/images/flag.png';
   static const String filledStar = 'assets/svg/filledstar.svg';
@@ -290,7 +290,7 @@ class AppImages {
   static const String dollarInsightIcon = 'assets/svg/dollar_insight.svg';
   static const String dateCalender = 'assets/svg/date_calender.svg';
   static const String trashIcon = 'assets/svg/trash.svg';
-  static const String videoAppLogo = 'assets/images/logo.png';
+  static const String videoAppLogo = 'assets/images/logo.webp';
   static const String arrowDown = 'assets/svg/arrow_down.svg';
   static const String clockInsightIcon = 'assets/svg/clock_insight.svg';
   static const String sessionCart = 'assets/svg/session_cart.svg';

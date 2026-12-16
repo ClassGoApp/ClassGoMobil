@@ -62,7 +62,7 @@ class _SplashTransicionState extends State<SplashTransicion> {
                 duration: Duration(milliseconds: 800),
                 builder: (context, value, child) {
                   return Image.asset(
-                    'assets/images/logo.png',
+                    'assets/images/logo.webp',
                     width: value,
                   );
                 },

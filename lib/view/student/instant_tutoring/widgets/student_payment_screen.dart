@@ -28,7 +28,7 @@ class StudentPaymentScreen extends StatefulWidget {
     required this.bookingId,
     this.batchId,
     this.amount,
-    this.companyQrUrl = 'assets/images/cobro.jpeg',
+    this.companyQrUrl = 'assets/images/cobro.webp',
   }) : super(key: key);
 
   @override
