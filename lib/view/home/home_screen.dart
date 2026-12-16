@@ -54,50 +54,55 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 25),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 25),
 
-                QuickActionsRow(
-                  onInstantTutorTap: () {
-                    if (!AuthHelper.requireAuth(context,
-                        customTitle: l10n.accessToInstantTutorTitle,
-                        customMessage: l10n.accessToInstantTutorMessage)) {
-                      return;
-                    }
-                  },
-                  onScheduleTap: () {
-                    if (!AuthHelper.requireAuth(context,
-                        customTitle: l10n.scheduleTutoringTitle,
-                        customMessage: l10n.scheduleTutoringMessage)) {
-                      return;
-                    }
+                    QuickActionsRow(
+                      onInstantTutorTap: () {
+                        if (!AuthHelper.requireAuth(context,
+                            customTitle: l10n.accessToInstantTutorTitle,
+                            customMessage: l10n.accessToInstantTutorMessage)) {
+                          return;
+                        }
+                      },
+                      onScheduleTap: () {
+                        if (!AuthHelper.requireAuth(context,
+                            customTitle: l10n.scheduleTutoringTitle,
+                            customMessage: l10n.scheduleTutoringMessage)) {
+                          return;
+                        }
 
-                    debugPrint("Usuario verificado. Navegando a Agendar...");
-                  },
-                  
-                  onExploreTap: () {
-                    debugPrint("Navegando a Explorar Tutores (Vista Pública)...");
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => SearchTutorsScreen(),
-                      ),
-                    );
-                  },
+                        debugPrint("Usuario verificado. Navegando a Agendar...");
+                      },
+                      
+                      onExploreTap: () {
+                        debugPrint("Navegando a Explorar Tutores (Vista Pública)...");
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => SearchTutorsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 25),
+                    const StatsBar(),
+
+                    const SizedBox(height: 30),
+                    const CategoriesCarousel(),
+
+                    const SizedBox(height: 35),
+                    const TrustActionsRow(),
+                   
+                    const SizedBox(height: 40),
+                  ],
                 ),
-                const SizedBox(height: 25),
-                const StatsBar(),
-
-                const SizedBox(height: 30),
-                const CategoriesCarousel(),
-
-                const SizedBox(height: 35),
-                const TrustActionsRow(),
-               
-                const SizedBox(height: 40),
-              ],
+              ),
             ),
           ),
         ],

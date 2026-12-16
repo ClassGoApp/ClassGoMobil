@@ -36,35 +36,58 @@ class QuickAccessSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(left: 20, right: 20, bottom: 15), 
-          child: Row(
-            children: [
-              _QuickAccessCard(
-                icon: Icons.calendar_today_rounded,
-                title: AppLocalizations.of(context)!.mySchedule,
-                themeColor: AppColors.brandCyan,
-                onTap: () => onNavigate(1),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final bool isTablet = constraints.maxWidth >= 560;
+            final card1 = _QuickAccessCard(
+              icon: Icons.calendar_today_rounded,
+              title: AppLocalizations.of(context)!.mySchedule,
+              themeColor: AppColors.brandCyan,
+              onTap: () => onNavigate(1),
+            );
+            final card2 = _QuickAccessCard(
+              icon: Icons.menu_book_rounded,
+              title: AppLocalizations.of(context)!.mySubjects,
+              themeColor: AppColors.brandOrange,
+              onTap: () => onNavigate(2),
+            );
+            final card3 = _QuickAccessCard(
+              icon: Icons.person_pin_rounded,
+              title: AppLocalizations.of(context)!.viewProfile,
+              themeColor: isDark ? Colors.white : AppColors.brandBlue,
+              onTap: () => onNavigate(3),
+            );
+
+            if (isTablet) {
+              return Padding(
+                padding: const EdgeInsets.only(left: 20, right: 20, bottom: 15),
+                child: Row(
+                  children: [
+                    Expanded(child: card1),
+                    const SizedBox(width: 16),
+                    Expanded(child: card2),
+                    const SizedBox(width: 16),
+                    Expanded(child: card3),
+                  ],
+                ),
+              );
+            }
+
+            return SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: 20, right: 20, bottom: 15),
+              child: Row(
+                children: [
+                  card1,
+                  const SizedBox(width: 15),
+                  card2,
+                  const SizedBox(width: 15),
+                  card3,
+                ],
               ),
-              const SizedBox(width: 15),
-             // ACCESO 2: LAS MATERIAS
-              _QuickAccessCard(
-                icon: Icons.menu_book_rounded,
-                title: AppLocalizations.of(context)!.mySubjects,
-                themeColor: AppColors.brandOrange, 
-                onTap: () => onNavigate(2),
-              ),
-              const SizedBox(width: 15),
-              _QuickAccessCard(
-                icon: Icons.person_pin_rounded,
-                title: AppLocalizations.of(context)!.viewProfile,
-                themeColor: isDark ? Colors.white : AppColors.brandBlue,
-                onTap: () => onNavigate(3),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ],
     );

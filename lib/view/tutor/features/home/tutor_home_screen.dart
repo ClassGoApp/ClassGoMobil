@@ -301,51 +301,56 @@ class _TutorHomeScreenState extends State<TutorHomeScreen>
               physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics()),
               padding: const EdgeInsets.only(bottom: 120),
-              child: Column(
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 350),
-                    switchInCurve: Curves.easeIn,
-                    switchOutCurve: Curves.easeOut,
-                    transitionBuilder: (child, animation) {
-                      return FadeTransition(opacity: animation, child: child);
-                    },
-                    child: activeAlerts.isNotEmpty
-                        ? Column(
-                            key: ValueKey(
-                                'alerts_${activeAlerts.length}_${homeProvider.pendingFlexibleRequest != null}'),
-                            children: [
-                              const SizedBox(height: 5),
-                              _ActionCarouselSection(alerts: activeAlerts),
-                            ],
-                          )
-                        : const SizedBox(key: ValueKey('no_alerts')),
-                  ),
-                  QuickAccessSection(onNavigate: widget.onNavigate),
-                  NextAppointmentSection(
-                    isAvailable: homeProvider.isAvailable,
-                    onNavigate: widget.onNavigate,
-                    onOpenClass: widget.onOpenClass,
-                    appointments: homeProvider.nextBooking!.map((booking) {
-                      final start =
-                          DateTime.tryParse(booking['start_time'] ?? '') ??
-                              DateTime.now();
-                      final end =
-                          DateTime.tryParse(booking['end_time'] ?? '') ??
-                              start.add(const Duration(minutes: 20));
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: Column(
+                    children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        switchInCurve: Curves.easeIn,
+                        switchOutCurve: Curves.easeOut,
+                        transitionBuilder: (child, animation) {
+                          return FadeTransition(opacity: animation, child: child);
+                        },
+                        child: activeAlerts.isNotEmpty
+                            ? Column(
+                                key: ValueKey(
+                                    'alerts_${activeAlerts.length}_${homeProvider.pendingFlexibleRequest != null}'),
+                                children: [
+                                  const SizedBox(height: 5),
+                                  _ActionCarouselSection(alerts: activeAlerts),
+                                ],
+                              )
+                            : const SizedBox(key: ValueKey('no_alerts')),
+                      ),
+                      QuickAccessSection(onNavigate: widget.onNavigate),
+                      NextAppointmentSection(
+                        isAvailable: homeProvider.isAvailable,
+                        onNavigate: widget.onNavigate,
+                        onOpenClass: widget.onOpenClass,
+                        appointments: homeProvider.nextBooking!.map((booking) {
+                          final start =
+                              DateTime.tryParse(booking['start_time'] ?? '') ??
+                                  DateTime.now();
+                          final end =
+                              DateTime.tryParse(booking['end_time'] ?? '') ??
+                                  start.add(const Duration(minutes: 20));
 
-                      return ReservationItem(
-                          id: booking['id'] ?? 0,
-                          subjectName: booking['subject_name'] ?? AppLocalizations.of(context)!.defaultSubjectName,
-                          tutorName: booking['tutor_name'] ?? AppLocalizations.of(context)!.defaultTutorName,
-                          studentName: booking['student_name'] ?? AppLocalizations.of(context)!.defaultStudentName,
-                          start: start,
-                          end: end,
-                          status: booking['status'] ?? AppLocalizations.of(context)!.defaultPendingStatus,
-                          meetingLink: booking['meeting_link'] ?? '');
-                    }).toList(),
+                          return ReservationItem(
+                              id: booking['id'] ?? 0,
+                              subjectName: booking['subject_name'] ?? AppLocalizations.of(context)!.defaultSubjectName,
+                              tutorName: booking['tutor_name'] ?? AppLocalizations.of(context)!.defaultTutorName,
+                              studentName: booking['student_name'] ?? AppLocalizations.of(context)!.defaultStudentName,
+                              start: start,
+                              end: end,
+                              status: booking['status'] ?? AppLocalizations.of(context)!.defaultPendingStatus,
+                              meetingLink: booking['meeting_link'] ?? '');
+                        }).toList(),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -401,11 +406,12 @@ class _ActionCarouselSectionState extends State<_ActionCarouselSection> {
   @override
   Widget build(BuildContext context) {
     final bool showIndicators = widget.alerts.length > 1;
+    final bool isTablet = MediaQuery.of(context).size.width >= 600;
 
     return Column(
       children: [
         SizedBox(
-          height: 300,
+          height: isTablet ? 255 : 300,
           child: PageView.builder(
             controller: _pageController,
             physics: const BouncingScrollPhysics(),
