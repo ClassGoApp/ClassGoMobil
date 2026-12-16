@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/tutor/features/Instant_tutoring/model/tutor.dart';
@@ -93,19 +94,23 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
     });
 
     try {
-      // 1. Obtener el token de autenticación del usuario (Ajusta esto según tu Provider)
+      // 1. Obtener el token de autenticación del usuario
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final tokenAuth = authProvider.token ?? '';
-      //String tokenAuth =
-      //"TU_TOKEN_DE_AUTH_AQUI"; // REEMPLAZAR por la línea de arriba
+      final tokenAuth = (authProvider.token ?? '').trim();
 
-      // 2. Extraer el token_accept de la data
-      print("Data recibida en _aceptarTutoria: ${widget.data_tutor}");
+      // 2. Extraer el accept_token de la data
+      debugPrint(
+          '🔐 [_aceptarTutoria] hasAuthToken=${tokenAuth.isNotEmpty} len=${tokenAuth.length} data=${widget.data_tutor}');
       final data = _obtenerDataParseada();
       final tokenAccept = data['accept_token'];
 
-      if (tokenAccept == null) {
-        throw Exception("No se encontró el token de aceptación de la sala.");
+      if (tokenAuth.isEmpty) {
+        throw Exception(
+            'Tu sesión expiró. Cierra sesión y vuelve a entrar para aceptar la tutoría.');
+      }
+
+      if (tokenAccept == null || tokenAccept.toString().trim().isEmpty) {
+        throw Exception('No se encontró el token de aceptación de la sala.');
       }
 
       // 3. Llamar a tu función HTTP
@@ -119,13 +124,20 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
       // 5. Si todo sale bien, ejecutamos la redirección
       widget.onEnterWaitingRoom();
     } catch (e) {
-      // Si hay un error (ej. el backend devuelve 400 o 500), mostramos un mensaje
+      debugPrint('❌ [_aceptarTutoria] error=$e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
-            backgroundColor: Colors.red,
-          ),
+        final raw = e.toString().replaceFirst('Exception: ', '');
+        final lower = raw.toLowerCase();
+        final friendlyMessage = (lower.contains('unauthenticated') ||
+                lower.contains('401') ||
+                lower.contains('sesión expiró'))
+            ? 'Tu sesión expiró. Cierra sesión y vuelve a iniciar sesión.'
+            : raw;
+        CustomToast.show(
+          context,
+          friendlyMessage,
+          isSuccess: false,
+          duration: const Duration(seconds: 4),
         );
       }
     } finally {
@@ -145,6 +157,7 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
     // MODIFICADO: Usamos el nuevo método para limpiar el código del build
     Map<String, dynamic> data = _obtenerDataParseada();
     Tutor tutor = Tutor.fromJson(data);
+    final bool isDirect = data['mode']?.toString().toLowerCase() == 'direct';
 
     return Scaffold(
       backgroundColor:
@@ -172,7 +185,7 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _construirEncabezado(),
+                    _construirEncabezado(isDirect: isDirect),
                     Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24.0, vertical: 30.0),
@@ -200,7 +213,9 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    "Fuiste solicitado para dar\nuna tutoría al instante de:",
+                                    isDirect
+                                        ? "Un estudiante te solicitó directamente\npara una tutoría de:"
+                                        : "Fuiste solicitado para dar\nuna tutoría al instante de:",
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: isDark
@@ -317,7 +332,7 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
   // --- MÉTODOS PRIVADOS ---
   // (Mantén aquí _construirEncabezado() y _construirIconoNotificacion() igual que antes)
 
-  Widget _construirEncabezado() {
+  Widget _construirEncabezado({bool isDirect = false}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
@@ -332,12 +347,16 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
         ),
       ),
       child: Row(
-        children: const [
-          Icon(Icons.bolt_rounded, color: Colors.white, size: 20),
-          SizedBox(width: 10),
+        children: [
+          Icon(
+            isDirect ? Icons.person_pin_circle_rounded : Icons.bolt_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
           Text(
-            'TUTORÍA AL INSTANTE',
-            style: TextStyle(
+            isDirect ? 'TUTORÍA DIRECTA' : 'TUTORÍA AL INSTANTE',
+            style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.bold,
               fontSize: 12,

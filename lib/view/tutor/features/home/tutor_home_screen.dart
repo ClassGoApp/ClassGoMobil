@@ -15,6 +15,7 @@ import 'package:flutter_projects/view/tutor/dashboard/widgets/dashboard_top_sect
 import 'package:flutter_projects/view/tutor/dashboard/widgets/next_appointment_section.dart';
 import 'package:flutter_projects/view/tutor/features/home/widgets/solicitud_tutoria_card.dart';
 import 'package:flutter_projects/view/tutor/features/home/widgets/solicitud_flexible_card.dart';
+import 'package:flutter_projects/view/tutor/onboarding/widgets/google_calendar_button.dart';
 
 class TutorHomeScreen extends StatefulWidget {
   final Function(int) onNavigate;
@@ -51,13 +52,16 @@ class _TutorHomeScreenState extends State<TutorHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       print(
-          '📱 [TutorHomeScreen] App reanudada desde segundo plano. Cargando solicitudes flexibles...');
+          '📱 [TutorHomeScreen] App reanudada desde segundo plano. Sincronizando solicitudes y Calendar...');
       try {
         final homeProvider =
             Provider.of<TutorHomeProvider>(context, listen: false);
-        homeProvider.loadPendingFlexibleRequestsFromStorage();
+        final authProvider =
+            Provider.of<AuthProvider>(context, listen: false);
+        homeProvider.syncPendingFlexibleRequestsFromApi(context);
+        authProvider.refreshCalendarStatus(force: true);
       } catch (e) {
-        print('Error reanudando solicitudes flexibles: $e');
+        print('Error reanudando home del tutor: $e');
       }
     }
   }
@@ -82,14 +86,86 @@ class _TutorHomeScreenState extends State<TutorHomeScreen>
     }
   }
 
+  Widget _buildGoogleCalendarAlertCard(
+      BuildContext context, bool needsReconnect) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF3C7),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFF59E0B).withOpacity(0.18),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.event_busy_rounded,
+                  color: Color(0xFFB45309), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  needsReconnect
+                      ? 'Tu Google Calendar caducó'
+                      : 'Conecta tu Google Calendar',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            needsReconnect
+                ? 'Reconéctalo para crear tus propias salas de Meet y poder activar tu disponibilidad.'
+                : 'Es obligatorio para ser anfitrión en Google Meet y activar tu disponibilidad.',
+            style: const TextStyle(
+              fontSize: 13,
+              color: Color(0xFF78350F),
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 10),
+          const GoogleCalendarButton(compact: true, autoRefresh: false),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _buildActiveAlerts(
     BuildContext context,
+    AuthProvider authProvider,
     TutorHomeProvider homeProvider,
     String? identityStatus,
     bool isVerified,
     bool hasAcceptedTerms,
   ) {
     List<Widget> alerts = [];
+
+    // Regla D3: Card persistente en Inicio del tutor si falta o caducó Google Calendar
+    if (!authProvider.calendarConnected || authProvider.calendarNeedsReconnect) {
+      alerts.add(
+        Align(
+          alignment: Alignment.topCenter,
+          child: _buildGoogleCalendarAlertCard(
+            context,
+            authProvider.calendarNeedsReconnect,
+          ),
+        ),
+      );
+    }
 
     if (homeProvider.pendingTutoringRequest != null) {
       alerts.add(
@@ -194,6 +270,7 @@ class _TutorHomeScreenState extends State<TutorHomeScreen>
 
     final activeAlerts = _buildActiveAlerts(
       context,
+      authProvider,
       homeProvider,
       identityStatus,
       isVerified,

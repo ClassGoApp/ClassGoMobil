@@ -255,7 +255,39 @@ class TutorHomeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // 1. CARGA INICIAL (Ahora carga la foto también)
+  /// Sincroniza la bandeja real de solicitudes directas desde BD (`GET /api/tutor-requests`).
+  /// Reemplaza la dependencia exclusiva de SharedPreferences y limpia solicitudes ya cerradas/pagadas.
+  Future<void> syncPendingFlexibleRequestsFromApi(BuildContext context) async {
+    try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final token = authProvider.token;
+      if (token == null || token.isEmpty) return;
+
+      final response = await getTutorRequests(
+        token,
+        role: 'tutor',
+        actionable: true,
+      );
+
+      if (_disposed) return;
+
+      if (response['success'] == true && response['requests'] is List) {
+        final List<dynamic> apiRows = response['requests'] as List<dynamic>;
+        pendingFlexibleRequests = apiRows
+            .whereType<Map>()
+            .map((raw) => Map<String, dynamic>.from(raw))
+            .toList();
+        await savePendingFlexibleRequestsToStorage();
+        if (!_disposed) {
+          notifyListeners();
+        }
+      }
+    } catch (e) {
+      print('❌ [TutorHomeProvider] Error sincronizando tutor-requests: $e');
+    }
+  }
+
+  // 1. CARGA INICIAL (Ahora carga la foto, Google Calendar y solicitudes reales desde BD)
   Future<void> loadHomeData(BuildContext context) async {
     isLoading = true;
     notifyListeners();
@@ -263,14 +295,18 @@ class TutorHomeProvider extends ChangeNotifier {
     // Sincroniza la foto local rápido antes de pedir a internet
     syncProfileImageFromAuthProvider(context);
 
-    // Carga las solicitudes flexibles guardadas localmente al abrir la app
+    // Carga rápida desde caché local mientras llega la respuesta real de BD
     await loadPendingFlexibleRequestsFromStorage();
+
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     // Ejecuta las consultas de la API al mismo tiempo
     await Future.wait([
       loadTutoringAvailability(context),
       fetchNextBooking(context),
       loadProfileImage(context),
+      syncPendingFlexibleRequestsFromApi(context),
+      authProvider.refreshCalendarStatus(),
     ]);
 
     if (_disposed) return;
@@ -358,8 +394,11 @@ class TutorHomeProvider extends ChangeNotifier {
           authProvider.token, authProvider.userId!);
 
       if (response['success'] == true) {
-        isAvailable = true;
-        notifyListeners();
+        final rawAvail = response['available_for_tutoring'];
+        isAvailable = rawAvail == true || rawAvail == 1 || rawAvail == '1';
+        if (!_disposed) {
+          notifyListeners();
+        }
       }
     } catch (e) {
       print('Error cargando disponibilidad: $e');
@@ -406,8 +445,12 @@ class TutorHomeProvider extends ChangeNotifier {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       await authProvider.refreshProfileFromServer();
 
-      await loadProfileImage(context);
-      await fetchNextBooking(context);
+      await Future.wait([
+        loadProfileImage(context),
+        fetchNextBooking(context),
+        syncPendingFlexibleRequestsFromApi(context),
+        authProvider.refreshCalendarStatus(force: true),
+      ]);
 
       print('✅ Tutorías y perfil actualizados correctamente');
     } catch (e) {
@@ -417,7 +460,35 @@ class TutorHomeProvider extends ChangeNotifier {
 
   Future<void> handleAvailabilityToggle(
       BuildContext context, bool newState) async {
-    isAvailable = true;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    if (authProvider.token == null || authProvider.userId == null) return;
+
+    // Regla D3: no permitir activar disponibilidad si falta o caducó Google Calendar
+    if (newState &&
+        (!authProvider.calendarConnected ||
+            authProvider.calendarNeedsReconnect)) {
+      final refreshedOk = await authProvider.refreshCalendarStatus(force: true);
+      if (!refreshedOk || authProvider.calendarNeedsReconnect) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                authProvider.calendarNeedsReconnect
+                    ? 'Tu conexión con Google Calendar caducó. Reconéctala en la tarjeta superior para activar tu disponibilidad.'
+                    : 'Debes conectar tu Google Calendar antes de activar tu disponibilidad.',
+              ),
+              backgroundColor: const Color(0xFFD97706),
+              duration: const Duration(seconds: 4),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+    }
+
+    final bool previousState = isAvailable;
+    isAvailable = newState;
     notifyListeners();
 
     if (newState) {
@@ -428,19 +499,38 @@ class TutorHomeProvider extends ChangeNotifier {
     }
 
     try {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      await updateTutoringAvailability(
+      final result = await updateTutoringAvailability(
           authProvider.token!, authProvider.userId!, newState);
 
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(newState ? '¡Estás visible!' : 'Modo invisible activado'),
-        backgroundColor:
-            newState ? AppColors.stateSuccess : AppColors.stateMuted,
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-      ));
+      if (result['success'] == true) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content:
+                Text(newState ? '¡Estás visible!' : 'Modo invisible activado'),
+            backgroundColor:
+                newState ? AppColors.stateSuccess : AppColors.stateMuted,
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+      } else {
+        isAvailable = previousState;
+        notifyListeners();
+        if (result['google_calendar_required'] == true) {
+          await authProvider.refreshCalendarStatus(force: true);
+        }
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(result['message']?.toString() ??
+                'No se pudo actualizar tu disponibilidad.'),
+            backgroundColor: const Color(0xFFD97706),
+            duration: const Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+      }
     } catch (e) {
-      isAvailable = true;
+      isAvailable = previousState;
       notifyListeners();
     }
   }

@@ -1,4 +1,5 @@
 import 'package:flutter_projects/api_structure/api_service.dart';
+import 'package:flutter_projects/models/booking_status.dart';
 import 'package:intl/intl.dart';
 
 class ReservationItem {
@@ -39,9 +40,14 @@ class ReservationsService {
     // Obtener fecha de hoy sin hora (00:00:00) para comparar solo fechas
     final today = DateTime(now.year, now.month, now.day);
 
-    // Filtrar solo reservas desde HOY hacia adelante
+    // Filtrar solo reservas desde HOY hacia adelante excluyendo No completado (3) y Rechazado (4) (Regla D1)
     final filtered = reservations.where((reservation) {
       if (reservation.start == null) return false;
+      final parsedStatus = BookingStatus.fromString(reservation.status);
+      if (parsedStatus == BookingStatus.noCompletado ||
+          parsedStatus == BookingStatus.rechazado) {
+        return false;
+      }
       // Comparar solo la fecha, sin la hora
       final reservationDate = DateTime(
         reservation.start!.year,
@@ -367,6 +373,8 @@ class ReservationsService {
               'bookings_count': 0,
               'students': const [],
               'status': status,
+              'student_busy': raw['student_busy'] == true,
+              'student_busy_until': raw['student_busy_until']?.toString(),
               'is_twenty_min_block': true,
             };
 

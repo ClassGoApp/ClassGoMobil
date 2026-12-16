@@ -90,7 +90,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<String?> _fetchProfileImage(int userId) async {
     try {
       final response = await http.get(
-          Uri.parse('https://classgoapp.com/api/user/$userId/profile-image'));
+          Uri.parse('$baseUrl/user/$userId/profile-image'));
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         return data['profile_image'] as String?;
@@ -147,7 +147,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (userId != null) {
         try {
           final response = await http.get(
-            Uri.parse('https://classgoapp.com/api/user/$userId/profile-image'),
+            Uri.parse('$baseUrl/user/$userId/profile-image'),
           );
           if (response.statusCode == 200) {
             final data = json.decode(response.body);

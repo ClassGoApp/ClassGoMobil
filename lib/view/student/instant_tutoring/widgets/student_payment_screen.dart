@@ -578,8 +578,7 @@ class _StudentPaymentScreenState extends State<StudentPaymentScreen> {
                       onTutorAccepted: (meetLink) async {
                         await ActiveInstantTutoringCard.clearActiveBatchLocally();
                         if (mounted) {
-                          Navigator.pushReplacement(
-                            context,
+                          Navigator.of(context).pushAndRemoveUntil(
                             MaterialPageRoute(
                               builder: (context) => BookingSuccessScreen(
                                 tutor: widget.tutor,
@@ -587,6 +586,7 @@ class _StudentPaymentScreenState extends State<StudentPaymentScreen> {
                                 meetingLink: meetLink,
                               ),
                             ),
+                            (route) => route.isFirst,
                           );
                         }
                       },

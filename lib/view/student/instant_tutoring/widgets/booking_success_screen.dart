@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/student/dashboard_student.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,18 +22,47 @@ class BookingSuccessScreen extends StatelessWidget {
     required this.meetingLink,
   });
 
+  void _volverAlInicio(BuildContext context) {
+    DashboardStudent.goToHomeAndRefresh();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   Future<void> _abrirMeet(BuildContext context) async {
-    final Uri url = Uri.parse(meetingLink);
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo abrir el enlace de la clase')),
-      );
+    final trimmed = meetingLink.trim();
+    if (trimmed.isEmpty) {
+      if (context.mounted) {
+        CustomToast.show(
+          context,
+          'El enlace de la clase aún no está disponible.',
+          isSuccess: false,
+        );
+      }
+      return;
+    }
+
+    final Uri? url = Uri.tryParse(trimmed);
+    if (url == null ||
+        !await launchUrl(url, mode: LaunchMode.externalApplication)) {
+      if (context.mounted) {
+        CustomToast.show(
+          context,
+          'No se pudo abrir el enlace de la clase.',
+          isSuccess: false,
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _volverAlInicio(context);
+        }
+      },
+      child: Scaffold(
       backgroundColor: AppColors.backgroundLight,
       body: SafeArea(
         child: Center(
@@ -190,20 +220,26 @@ class BookingSuccessScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: () {
-                        // Navegar de vuelta al dashboard/inicio (Borra el historial del radar)
-                        DashboardStudent.goToHomeAndRefresh();
-                        Navigator.of(context).popUntil((route) => route.isFirst);
-                      },
+                    child: OutlinedButton.icon(
+                      onPressed: () => _volverAlInicio(context),
+                      icon: const Icon(
+                        Icons.home_rounded,
+                        size: 20,
+                        color: AppColors.primaryColor,
+                      ),
+                      label: const Text(
+                        "Volver al inicio",
+                        style: TextStyle(
+                          fontFamily: _kFontFamily,
+                          color: AppColors.primaryColor,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         side: const BorderSide(color: AppColors.dividerColor, width: 2),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                      child: const Text(
-                        "Volver al inicio",
-                        style: TextStyle(fontFamily: _kFontFamily, color: AppColors.greyColor, fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                     ),
                   ),
@@ -212,6 +248,7 @@ class BookingSuccessScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

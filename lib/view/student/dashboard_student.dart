@@ -18,6 +18,7 @@ import 'package:flutter_projects/view/tutor/dashboard/widgets/dashboard_header.d
 import 'package:flutter_projects/view/student/profile_screen_student.dart';
 import 'package:flutter_projects/view/student/favorite_tutor/favorite_tutors_screen.dart';
 import 'package:provider/provider.dart';
+import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/provider/locale_provider.dart';
 import 'package:flutter_projects/l10n/app_localizations.dart';
@@ -92,12 +93,11 @@ class _DashboardStudentState extends State<DashboardStudent>
   }
 
   Future<void> _loadPendingFlexibleRequestsFromStorage() async {
+    // 1) Mostrar caché local inmediato
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final jsonStr = prefs.getString('cached_pending_flexible_requests');
-      print(
-          '🔍 [DashboardStudent] Leyendo cached_pending_flexible_requests. Valor: $jsonStr');
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final List<dynamic> decoded = jsonDecode(jsonStr);
         if (mounted) {
@@ -107,15 +107,42 @@ class _DashboardStudentState extends State<DashboardStudent>
                 .toList();
           });
         }
-      } else {
+      }
+    } catch (e) {
+      print('Error cargando caché de solicitudes flexibles en estudiante: $e');
+    }
+
+    // 2) Sincronizar fuente real desde BD (`GET /api/tutor-requests`)
+    try {
+      if (!mounted) return;
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final token = authProvider.token;
+      if (token == null || token.isEmpty) return;
+
+      final response = await getTutorRequests(
+        token,
+        role: 'student',
+        actionable: true,
+      );
+
+      if (response['success'] == true && response['requests'] is List) {
+        final synced = (response['requests'] as List<dynamic>)
+            .whereType<Map>()
+            .map((raw) => Map<String, dynamic>.from(raw))
+            .toList();
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+            'cached_pending_flexible_requests', jsonEncode(synced));
+
         if (mounted) {
           setState(() {
-            _pendingFlexibleRequests = [];
+            _pendingFlexibleRequests = synced;
           });
         }
       }
     } catch (e) {
-      print('Error cargando solicitudes flexibles en estudiante: $e');
+      print('Error sincronizando solicitudes directas desde API en estudiante: $e');
     }
   }
 
@@ -203,6 +230,7 @@ class _DashboardStudentState extends State<DashboardStudent>
       }
     }
     _loadRecentReservations();
+    _loadPendingFlexibleRequestsFromStorage();
     ActiveInstantTutoringCard.notifyRefresh();
   }
 
@@ -427,12 +455,14 @@ class _DashboardStudentState extends State<DashboardStudent>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Tarjeta de recuperación de tutoría activa
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
-                  child: ActiveInstantTutoringCard(),
-                ),
-                const SizedBox(height: 10),
+                // Tarjeta de recuperación de tutoría activa (se oculta si ya está visible la tarjeta en vivo "Entrar al Meet")
+                if (_getActiveLiveReservation() == null) ...[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
+                    child: ActiveInstantTutoringCard(),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (!hasAcceptedTerms) ...[
                   const SizedBox(height: 5),
                   const Align(
@@ -553,9 +583,17 @@ class _DashboardStudentState extends State<DashboardStudent>
   }
 
   Future<void> _launchMeetingUrl(String rawUrl) async {
-    final urlStr = rawUrl.trim().isNotEmpty
-        ? rawUrl.trim()
-        : 'https://meet.google.com/upy-mxim-nrm';
+    final urlStr = rawUrl.trim();
+    if (urlStr.isEmpty) {
+      if (mounted) {
+        CustomToast.show(
+          context,
+          'El enlace de la reunión aún no está disponible.',
+          isSuccess: false,
+        );
+      }
+      return;
+    }
     final uri = Uri.tryParse(urlStr);
     if (uri == null) return;
     try {

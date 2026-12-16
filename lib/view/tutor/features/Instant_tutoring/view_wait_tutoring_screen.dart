@@ -47,11 +47,12 @@ class _VistaFuisteElegidoState extends State<VistaFuisteElegido> {
                   '';
             }
           }
-          Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(
-                builder: (_) => VistaTutoriaLista(meetLink: enlaceFinal),
-              ));
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) => VistaTutoriaLista(meetLink: enlaceFinal),
+            ),
+            (route) => route.isFirst,
+          );
         } catch (e) {
           print('Error al parsear data_tutor: $e');
         }

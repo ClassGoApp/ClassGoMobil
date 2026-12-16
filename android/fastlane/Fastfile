@@ -30,7 +30,14 @@ platform :android do
     UI.header "📱 ClassGo - Deploy Automático"
     UI.message "🎯 Track: #{track}"
     UI.message "⭐ Prioridad: #{priority} (#{priority_name(priority)})"
-    UI.message "🔄 Tipo: #{priority.to_i >= 4 ? 'INMEDIATA (obligatoria)' : 'FLEXIBLE (opcional)'}"
+    tipo_txt = if priority.to_i <= 1
+                 'SILENCIOSA (sin aviso)'
+               elsif priority.to_i >= 4
+                 'INMEDIATA (obligatoria)'
+               else
+                 'FLEXIBLE (opcional)'
+               end
+    UI.message "🔄 Tipo: #{tipo_txt}"
     UI.message ""
 
     # Incrementar version code automáticamente (nunca repite uno ya usado en Play)
@@ -110,7 +117,8 @@ platform :android do
   private_lane :build_aab do
     UI.message "🔨 Compilando AAB..."
     Dir.chdir(ROOT) do
-      sh("flutter build appbundle --release")
+      flutter_cmd = system("which fvm > /dev/null 2>&1") ? "fvm flutter" : "flutter"
+      sh("#{flutter_cmd} build appbundle --release")
     end
     UI.success "✅ AAB compilado"
   end

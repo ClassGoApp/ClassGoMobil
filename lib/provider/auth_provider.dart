@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
@@ -38,9 +39,11 @@ class AuthProvider with ChangeNotifier {
 
   // Google Calendar (el estado real vive en el backend)
   bool _calendarConnected = false;
+  bool _calendarNeedsReconnect = false;
   String? _calendarEmail;
   String? _calendarId;
   DateTime? _calendarStatusFetchedAt;
+  StreamSubscription<String>? _fcmTokenRefreshSub;
 
   String? get firstName => _firstName;
   String? get lastName => _lastName;
@@ -58,6 +61,7 @@ class AuthProvider with ChangeNotifier {
   Map<String, dynamic>? get userData => _userData;
 
   bool get calendarConnected => _calendarConnected;
+  bool get calendarNeedsReconnect => _calendarNeedsReconnect;
   String? get calendarEmail => _calendarEmail;
   String? get calendarId => _calendarId;
   List<Education> get educationList => _educationList;
@@ -213,6 +217,11 @@ class AuthProvider with ChangeNotifier {
                 'DEBUG - Error al resincronizar topics FCM al cargar sesión: $e');
           });
         }
+
+        // Resincronizar token FCM + listener onTokenRefresh al reabrir sesión existente
+        if (_token != null && _token!.isNotEmpty) {
+          _syncFcmToken();
+        }
       }
     } else {
       print('DEBUG - No se encontró userData en SharedPreferences');
@@ -222,6 +231,7 @@ class AuthProvider with ChangeNotifier {
 
     // Estado de Google Calendar cacheado (se revalida contra el backend)
     _calendarConnected = prefs.getBool('calendarConnected') ?? false;
+    _calendarNeedsReconnect = prefs.getBool('calendarNeedsReconnect') ?? false;
     _calendarEmail = prefs.getString('calendarEmail');
     _calendarId = prefs.getString('calendarId');
 
@@ -291,6 +301,7 @@ class AuthProvider with ChangeNotifier {
 
   void _applyCalendarConnection(GoogleCalendarConnection connection) {
     _calendarConnected = connection.connected;
+    _calendarNeedsReconnect = connection.needsReconnect;
     _calendarId = connection.calendarId;
     _calendarEmail = connection.displayName;
 
@@ -302,6 +313,7 @@ class AuthProvider with ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('calendarConnected', _calendarConnected);
+      await prefs.setBool('calendarNeedsReconnect', _calendarNeedsReconnect);
       if (_calendarEmail != null) {
         await prefs.setString('calendarEmail', _calendarEmail!);
       } else {
@@ -417,43 +429,51 @@ class AuthProvider with ChangeNotifier {
     print('setToken completado y notificados los listeners');
   }
 
+  Future<void> _syncFcmToken() async {
+    try {
+      final String? fcmToken = await FirebaseMessaging.instance.getToken();
+      final int? userIdValue = userId;
+
+      if (fcmToken != null && fcmToken.isNotEmpty) {
+        await updateFcmToken(
+          fcmToken,
+          authToken: _token,
+          userId: userIdValue,
+        );
+      }
+    } catch (e) {
+      print('⚠️ Error al sincronizar token FCM: $e');
+    }
+
+    // Registrar una sola suscripción a onTokenRefresh para evitar duplicados
+    if (_fcmTokenRefreshSub == null) {
+      _fcmTokenRefreshSub =
+          FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+        final int? userIdValue = userId;
+        if (_token != null && _token!.isNotEmpty) {
+          await api_service.updateFcmToken(
+            newToken,
+            authToken: _token,
+            userId: userIdValue,
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _fcmTokenRefreshSub?.cancel();
+    super.dispose();
+  }
+
   Future<void> setAuthToken(String token) async {
     print('setAuthToken llamado con token: $token');
     _token = token;
-    print('Token guardado en memoria: $_token');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('token', token);
     notifyListeners();
-    print('Listeners notificados en setAuthToken');
-
-    // Enviar el token FCM al backend
-    try {
-      print('Obteniendo token FCM...');
-      String? fcmToken = await FirebaseMessaging.instance.getToken();
-      print('Token FCM obtenido:  [32m${fcmToken ?? 'null'} [0m');
-      int? userIdValue = userId;
-      print('User ID obtenido:  [32m$userIdValue [0m');
-
-      if (fcmToken != null) {
-        await updateFcmToken(fcmToken, authToken: token, userId: userIdValue);
-      } else {
-        print('No se pudo obtener el token FCM');
-      }
-    } catch (e, stacktrace) {
-      print('⚠️ Error al obtener el token FCM: $e');
-      print('Stack trace: $stacktrace');
-      // No relanzamos la excepción para evitar que bloquee el inicio de sesión del usuario
-    }
-    // Escuchar cambios de token FCM y actualizar en el backend
-    print('Configurando listener para cambios de token FCM...');
-    FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-      int? userIdValue = userId;
-      print('Token FCM actualizado: $newToken');
-      print('User ID obtenido:  [32m$userIdValue [0m');
-      if (_token != null) {
-        await api_service.updateFcmToken(newToken,
-            authToken: _token, userId: userIdValue);
-      }
-    });
-    print('Listener de token FCM configurado');
+    await _syncFcmToken();
   }
 
   Future<void> setUserData(Map<String, dynamic> userData) async {

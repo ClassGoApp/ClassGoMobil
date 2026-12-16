@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_projects/main.dart';
+import 'package:flutter_projects/services/app_update_service.dart';
+import 'package:flutter_projects/services/notification_topic_service.dart';
 import 'package:flutter_projects/view/components/role_based_navigation.dart';
 
 class SplashTransicion extends StatefulWidget {
@@ -33,6 +36,10 @@ class _SplashTransicionState extends State<SplashTransicion> {
               const Duration(milliseconds: 800), 
         ),
       );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        NotificationTopicService.markHomeReadyAndConsume(navigatorKey);
+        AppUpdateService.checkForUpdate();
+      });
     }
   }
 

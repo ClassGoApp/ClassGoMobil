@@ -525,59 +525,34 @@ class _PaymentQRScreenState extends State<PaymentQRScreen>
       }
 
       String? normalizedSlotId = widget.slotId?.trim();
+      final String? directToken = widget.tutorRequestToken?.trim();
+      final bool useDirectRequestToken = widget.isScheduleRequest &&
+          directToken != null &&
+          directToken.isNotEmpty;
 
-      // Únicamente si se trata de una solicitud de horario y no posee un slotId válido:
-      if (widget.isScheduleRequest &&
+      // Contrato limpio (Regla D4): las solicitudes directas envían `tutor_request_token`
+      // directamente al backend SIN crear slots del tutor desde el teléfono del estudiante.
+      if (useDirectRequestToken &&
           (normalizedSlotId == null ||
               normalizedSlotId.isEmpty ||
               !normalizedSlotId.contains('|'))) {
-        final dateStr = DateFormat('yyyy-MM-dd').format(startTime);
-        final startTimeStr = DateFormat('HH:mm').format(startTime);
-        final endTimeStr = DateFormat('HH:mm').format(endTime);
-        final int durationMins = endTime.difference(startTime).inMinutes;
-        final duracionStr = "$durationMins minutos";
-
-        print('[PaymentQRScreen] 🔄 Creando slot base en el servidor...');
-        final slotResp = await createUserSubjectSlot(token, {
-          'user_id': widget.tutorId,
-          'start_time': startTimeStr,
-          'end_time': endTimeStr,
-          'date': dateStr,
-          'duracion': duracionStr,
-        });
-
-        if (slotResp['success'] == true && slotResp['data'] != null) {
-          final createdSlotId = slotResp['data']['id'];
-          normalizedSlotId = "$createdSlotId|$startTimeStr|$endTimeStr";
-          print(
-              '[PaymentQRScreen] ✅ Slot base creado exitosamente: $normalizedSlotId');
-        } else {
-          showCustomToast(
-            context,
-            slotResp['message'] ??
-                'Error al crear la disponibilidad del horario.',
-            false,
-          );
-          setState(() {
-            _isPaymentCompleted = false;
-          });
-          return;
-        }
+        normalizedSlotId = null;
       }
 
-      print('[PaymentQRScreen] 🔍 DEBUG - slotId enviado: $normalizedSlotId');
+      print(
+          '[PaymentQRScreen] 🔍 DEBUG - slotId=$normalizedSlotId, directToken=${useDirectRequestToken ? "PRESENTE" : "N/A"}');
 
-      final slotBookingData = {
+      final slotBookingData = <String, dynamic>{
         'student_id': studentId,
         'tutor_id': widget.tutorId,
         'start_time': startTime.toIso8601String(),
         'end_time': endTime.toIso8601String(),
-        'slot_id': normalizedSlotId,
+        if (normalizedSlotId != null && normalizedSlotId.isNotEmpty)
+          'slot_id': normalizedSlotId,
         'subject_id': widget.subjectId,
         'comprobante': _receiptImage,
-        if (widget.tutorRequestToken != null &&
-            widget.tutorRequestToken!.trim().isNotEmpty)
-          'tutor_request_token': widget.tutorRequestToken!.trim(),
+        if (directToken != null && directToken.isNotEmpty)
+          'tutor_request_token': directToken,
       };
 
       print(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:flutter_projects/api_structure/api_service.dart';
 import '../../../styles/app_styles.dart';
 
 class BookingDetailModal extends StatelessWidget {
@@ -26,7 +27,7 @@ class BookingDetailModal extends StatelessWidget {
   Future<String?> fetchTutorHDImage(int tutorId) async {
     try {
       final url = Uri.parse(
-          'https://classgoapp.com/api/verified-tutors-photos?tutor_id=$tutorId');
+          '$baseUrl/verified-tutors-photos?tutor_id=$tutorId');
       final response = await http.get(url);
       if (response.statusCode == 200) {
         final data = json.decode(response.body);

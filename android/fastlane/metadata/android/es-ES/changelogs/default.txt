@@ -1,5 +1,5 @@
-• Tutoría al instante optimizada: retoma pagos pendientes sin perder tu solicitud y con contador continuo en tiempo real.
-• Liberación inmediata de tutores al cancelar solicitudes incompletas.
-• Protección contra sesiones duplicadas y navegación más segura.
-• Registro de usuarios mejorado con mensajes de validación claros y directos.
-• Mayor estabilidad y rendimiento general en clases y reservas.
+• Ahora recibes tus avisos y alertas de clases al instante, incluso cuando la app está cerrada.
+• Mejoramos las tutorías directas: coordina tus horarios con tu tutor de forma más rápida y clara.
+• Evitamos choques de horarios para que nunca reserves dos clases a la misma hora.
+• Navegación más cómoda y segura después de confirmar tu pago.
+• Mejoras de velocidad y estabilidad para una mejor experiencia en tus clases.

@@ -1,5 +1,5 @@
-• Optimized Instant Tutoring: resume pending payments seamlessly with a continuous real-time countdown.
-• Instant tutor release upon cancelling incomplete requests.
-• Protection against duplicate sessions and smoother navigation.
-• Enhanced user registration with clear validation messages.
-• Improved general stability and performance across classes and bookings.
+• Get instant class alerts and reminders, even when the app is closed.
+• Smoother 1-on-1 direct tutoring to coordinate schedules quickly with your tutor.
+• Automatic schedule conflict alerts so you never double-book a class.
+• Safer, smoother navigation right after confirming your payment.
+• General speed and stability improvements for a better learning experience.

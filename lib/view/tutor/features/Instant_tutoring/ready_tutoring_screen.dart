@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart'; // NUEVO: Importamos el paquete
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
+import 'package:flutter_projects/view/tutor/features/home/providers/tutor_home_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class VistaTutoriaLista extends StatelessWidget {
   final String meetLink;
@@ -9,9 +12,38 @@ class VistaTutoriaLista extends StatelessWidget {
     required this.meetLink,
   }) : super(key: key);
 
-  // NUEVO: Función para abrir el enlace
+  void _volverAlInicio(BuildContext context) {
+    try {
+      Provider.of<TutorHomeProvider>(context, listen: false)
+          .fetchNextBooking(context);
+    } catch (_) {}
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   Future<void> _abrirEnlace(BuildContext context) async {
-    final Uri url = Uri.parse(meetLink);
+    final trimmed = meetLink.trim();
+    if (trimmed.isEmpty) {
+      if (context.mounted) {
+        CustomToast.show(
+          context,
+          'El enlace de la reunión aún no está disponible.',
+          isSuccess: false,
+        );
+      }
+      return;
+    }
+
+    final Uri? url = Uri.tryParse(trimmed);
+    if (url == null) {
+      if (context.mounted) {
+        CustomToast.show(
+          context,
+          'El enlace de la reunión no es válido.',
+          isSuccess: false,
+        );
+      }
+      return;
+    }
 
     try {
       // LaunchMode.externalApplication fuerza a que salga de tu app
@@ -22,11 +54,10 @@ class VistaTutoriaLista extends StatelessWidget {
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Error al abrir el aula. Verifica el enlace.'),
-            backgroundColor: Colors.red,
-          ),
+        CustomToast.show(
+          context,
+          'Error al abrir el aula. Verifica el enlace.',
+          isSuccess: false,
         );
       }
     }
@@ -34,39 +65,78 @@ class VistaTutoriaLista extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF0F2F5),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(maxWidth: 400),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 10,
-                  spreadRadius: 2,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _volverAlInicio(context);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF0F2F5),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20.0),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxWidth: 400),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      spreadRadius: 2,
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _construirEncabezado(),
-                  const SizedBox(height: 40),
-                  _construirIconoExito(),
-                  const SizedBox(height: 24),
-                  _construirTextosPrincipales(),
-                  const SizedBox(height: 30),
-                  _construirTarjetaAccion(context), // PASAMOS EL CONTEXTO AQUÍ
-                  const SizedBox(height: 30),
-                ],
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _construirEncabezado(),
+                      const SizedBox(height: 36),
+                      _construirIconoExito(),
+                      const SizedBox(height: 24),
+                      _construirTextosPrincipales(),
+                      const SizedBox(height: 28),
+                      _construirTarjetaAccion(context),
+                      const SizedBox(height: 14),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _volverAlInicio(context),
+                            icon: const Icon(Icons.home_rounded, size: 20),
+                            label: const Text(
+                              'Volver al inicio',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF003049),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              side: const BorderSide(
+                                color: Color(0xFFD5DFE6),
+                                width: 1.5,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

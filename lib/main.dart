@@ -90,7 +90,6 @@ void main() async {
         ChangeNotifierProvider(create: (_) => TutorSubjectsProvider()),
         ChangeNotifierProvider(create: (_) => TutorHomeProvider()),
         ChangeNotifierProvider(create: (_) => TutorAgendaProvider()),
-        ChangeNotifierProvider(create: (_) => TutorSubjectsProvider()),
         ChangeNotifierProvider(create: (_) => OnboardingProvider()),
         ChangeNotifierProvider(create: (_) => LocationProvider()),
       ],
@@ -111,9 +110,12 @@ class _MyAppState extends State<MyApp> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationTopicService.initializeBaseListeners();
       NotificationTopicService.requestPermissionOnFirstLaunch();
       NotificationTopicService.subscribeToMassNotification();
-      DeepLinkService().initialize(navigatorKey.currentContext!);
+      if (navigatorKey.currentContext != null) {
+        DeepLinkService().initialize(navigatorKey.currentContext!);
+      }
     });
   }
 

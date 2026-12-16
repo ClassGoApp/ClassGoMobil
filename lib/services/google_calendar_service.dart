@@ -17,17 +17,19 @@ import 'package:url_launcher/url_launcher.dart';
 /// web y el backend es el único que puede refrescar el token.
 class GoogleCalendarConnection {
   final bool connected;
+  final bool needsReconnect;
   final String? calendarId;
   final String? calendarSummary;
 
   const GoogleCalendarConnection({
     required this.connected,
+    this.needsReconnect = false,
     this.calendarId,
     this.calendarSummary,
   });
 
   static const GoogleCalendarConnection disconnected =
-      GoogleCalendarConnection(connected: false);
+      GoogleCalendarConnection(connected: false, needsReconnect: false);
 
   /// Email o nombre con el que el tutor identifica su calendario.
   String? get displayName {
@@ -53,8 +55,13 @@ class GoogleCalendarConnection {
     final id = info?['id']?.toString();
     final summary = info?['summary']?.toString();
 
+    final statusStr = data['status']?.toString().toLowerCase() ?? '';
+    final needsReconnect =
+        data['needs_reconnect'] == true || statusStr == 'needs_reconnect';
+
     return GoogleCalendarConnection(
-      connected: data['connected'] == true,
+      connected: data['connected'] == true && !needsReconnect,
+      needsReconnect: needsReconnect,
       calendarId: (id != null && id.isNotEmpty) ? id : null,
       calendarSummary: (summary != null && summary.isNotEmpty) ? summary : null,
     );

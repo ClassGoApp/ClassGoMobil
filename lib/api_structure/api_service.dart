@@ -5,16 +5,25 @@ import 'package:flutter_projects/view/home/widgets/about_us_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:mime/mime.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
 
-final String baseUrl = 'https://classgoapp.com/api';
+const String baseUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'https://classgoapp.com/api',
+);
 class TokenExpiredException implements Exception {
   final String message =
       "Tu sesión ha expirado. Por favor, inicia sesión de nuevo.";
 }
 
-Future<void> updateFcmToken(String fcmToken,
-    {String? authToken, int? userId}) async {
+Future<void> updateFcmToken(
+  String fcmToken, {
+  String? authToken,
+  int? userId,
+  String? platform,
+  String? appVersion,
+}) async {
   final uri = Uri.parse('$baseUrl/update-fcm-token');
 
   final headers = <String, String>{
@@ -25,8 +34,21 @@ Future<void> updateFcmToken(String fcmToken,
     headers['Authorization'] = 'Bearer $authToken';
   }
 
+  String resolvedPlatform = platform ??
+      (Platform.isAndroid ? 'android' : (Platform.isIOS ? 'ios' : 'other'));
+  String? resolvedAppVersion = appVersion;
+  if (resolvedAppVersion == null || resolvedAppVersion.isEmpty) {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      resolvedAppVersion = info.version;
+    } catch (_) {}
+  }
+
   final bodyData = <String, dynamic>{
     'fcm_token': fcmToken,
+    'platform': resolvedPlatform,
+    if (resolvedAppVersion != null && resolvedAppVersion.isNotEmpty)
+      'app_version': resolvedAppVersion,
   };
 
   if (userId != null) {
@@ -2040,7 +2062,12 @@ Future<Map<String, dynamic>> createSlotBooking(
       return decodedResponse;
     } else {
       return {
+        'success': false,
         'status': response.statusCode,
+        'code': decodedResponse['code'],
+        'party': decodedResponse['party'],
+        'busy_until': decodedResponse['busy_until'],
+        'booking_id': decodedResponse['booking_id'],
         'message':
             decodedResponse['message'] ?? 'Failed to create slot booking',
         'errors': decodedResponse['errors'],
@@ -2936,6 +2963,8 @@ Future<Map<String, dynamic>> updateTutoringAvailability(
         'message': errorData['message'] ??
             'Error al actualizar la disponibilidad de tutoría',
         'status': response.statusCode,
+        'google_calendar_required': errorData['google_calendar_required'] == true,
+        'google_calendar_status': errorData['google_calendar_status'],
       };
     }
   } catch (e) {
@@ -3521,15 +3550,18 @@ Future<Map<String, dynamic>> tutorAceptWaitlist(
     if (response.statusCode == 200 || response.statusCode == 201) {
       return json.decode(response.body);
     } else {
+      print(
+          '⚠️ [tutorAceptWaitlist] HTTP ${response.statusCode}: ${response.body}');
       final decoded =
           response.body.isNotEmpty ? json.decode(response.body) : null;
       final message = (decoded is Map && decoded.containsKey('message'))
-          ? decoded['message']
-          : 'Failed to accept waitlist';
+          ? decoded['message'].toString()
+          : 'No se pudo aceptar la sala de espera (${response.statusCode})';
       throw Exception(message);
     }
   } catch (e) {
-    throw 'Failed to accept waitlist: $e';
+    if (e is Exception) rethrow;
+    throw Exception('Error de conexión al aceptar sala de espera: $e');
   }
 }
 
@@ -3961,6 +3993,54 @@ Future<Map<String, dynamic>> solicitarTutor(
     return {
       'success': false,
       'message': 'Error de conexión: $e',
+    };
+  }
+}
+
+Future<Map<String, dynamic>> getTutorRequests(
+  String token, {
+  String? role,
+  bool actionable = false,
+}) async {
+  final queryParams = <String, String>{};
+  if (role != null && role.isNotEmpty) {
+    queryParams['role'] = role;
+  }
+  if (actionable) {
+    queryParams['actionable'] = '1';
+  }
+
+  final uri = Uri.parse('$baseUrl/tutor-requests')
+      .replace(queryParameters: queryParams.isEmpty ? null : queryParams);
+
+  try {
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+
+    final decoded = response.body.isNotEmpty
+        ? jsonDecode(response.body)
+        : <String, dynamic>{};
+
+    if (response.statusCode == 200 && decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    return {
+      'success': false,
+      'status': response.statusCode,
+      'message': (decoded is Map ? decoded['message'] : null) ??
+          'Error al obtener solicitudes directas',
+      'requests': const [],
+    };
+  } catch (e) {
+    return {
+      'success': false,
+      'message': 'Error de conexión: $e',
+      'requests': const [],
     };
   }
 }

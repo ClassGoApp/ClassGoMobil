@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import 'package:flutter_projects/api_structure/api_service.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/view/student/reservations/instant-reservation/instant_tutoring_screen.dart';
@@ -842,6 +843,10 @@ class BookingModalState extends State<BookingModal> {
                                 (block['status']?.toString().toLowerCase() ??
                                         '') ==
                                     'occupied';
+                            final bool isStudentBusy =
+                                block['student_busy'] == true;
+                            final String busyUntil =
+                                block['student_busy_until']?.toString() ?? '';
 
                             slotButtons.add(
                               Padding(
@@ -850,42 +855,59 @@ class BookingModalState extends State<BookingModal> {
                                 child: GestureDetector(
                                   onTap: isOccupied
                                       ? null
-                                      : () {
-                                          setState(() {
-                                            selectedHour = fullRange;
-                                            selectedSlot = {
-                                              'id': block['id'],
-                                              'start': start,
-                                              'end': end,
-                                            };
-                                          });
-                                        },
+                                      : isStudentBusy
+                                          ? () {
+                                              final msg = busyUntil.isNotEmpty
+                                                  ? 'Ya tienes una tutoría ocupada hasta las $busyUntil. Elige otro horario.'
+                                                  : 'Ya tienes una tutoría reservada en ese horario. Elige otro horario.';
+                                              CustomToast.show(
+                                                context,
+                                                msg,
+                                                isWarning: true,
+                                              );
+                                            }
+                                          : () {
+                                              setState(() {
+                                                selectedHour = fullRange;
+                                                selectedSlot = {
+                                                  'id': block['id'],
+                                                  'start': start,
+                                                  'end': end,
+                                                };
+                                              });
+                                            },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                         vertical: 10, horizontal: 12),
                                     decoration: BoxDecoration(
                                       color: isOccupied
                                           ? Colors.red.withOpacity(0.18)
-                                          : isSelected
-                                              ? AppColors.lightBlueColor
-                                              : unselectedBgColor,
+                                          : isStudentBusy
+                                              ? Colors.amber.withOpacity(0.22)
+                                              : isSelected
+                                                  ? AppColors.lightBlueColor
+                                                  : unselectedBgColor,
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
                                         color: isOccupied
                                             ? Colors.red.withOpacity(0.45)
-                                            : isSelected
-                                                ? Colors.white
-                                                : AppColors.dividerLight,
+                                            : isStudentBusy
+                                                ? Colors.amber
+                                                : isSelected
+                                                    ? Colors.white
+                                                    : AppColors.dividerLight,
                                       ),
                                     ),
                                     child: Text(
-                                      start,
+                                      isStudentBusy ? '$start · Ocupado' : start,
                                       style: TextStyle(
                                         color: isOccupied
                                             ? Colors.white54
-                                            : isSelected
-                                                ? Colors.white
-                                                : unselectedTextColor,
+                                            : isStudentBusy
+                                                ? Colors.amber.shade200
+                                                : isSelected
+                                                    ? Colors.white
+                                                    : unselectedTextColor,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -1147,6 +1169,8 @@ class BookingModalState extends State<BookingModal> {
           'start': _formatTime(start),
           'end': _formatTime(end),
           'status': slotStatus,
+          'student_busy': slot['student_busy'] == true,
+          'student_busy_until': slot['student_busy_until']?.toString(),
           'formatted': '$slotId|${_formatTime(start)}|${_formatTime(end)}',
         }
       ];
