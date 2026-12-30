@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/l10n/app_localizations.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/services/google_calendar_service.dart';
+import 'package:flutter_projects/services/session_guard.dart';
 import 'package:provider/provider.dart';
 
-/// Tarjeta de conexión con Google Calendar.
+/// Tarjeta o botón de conexión con Google Calendar.
 ///
+/// - `actionOnly: true` (banner de inicio): solo el CTA de Google sin tarjeta anidada.
 /// - `compact: false` (onboarding): tarjeta completa con CTA de conexión.
 /// - `compact: true`  (perfil): indicador de estado + acción (conectar/desconectar).
 ///
@@ -15,10 +18,14 @@ class GoogleCalendarButton extends StatefulWidget {
     super.key,
     this.compact = false,
     this.autoRefresh = true,
+    this.actionOnly = false,
+    this.buttonLabel,
   });
 
   final bool compact;
   final bool autoRefresh;
+  final bool actionOnly;
+  final String? buttonLabel;
 
   @override
   State<GoogleCalendarButton> createState() => _GoogleCalendarButtonState();
@@ -29,7 +36,6 @@ class _GoogleCalendarButtonState extends State<GoogleCalendarButton>
   // Paleta oficial de Google
   static const Color _googleBlue = Color(0xFF4285F4);
   static const Color _googleGreen = Color(0xFF34A853);
-  static const Color _googleRed = Color(0xFFEA4335);
   static const Color _googleBorder = Color(0xFFDADCE0);
   static const Color _googleGreyText = Color(0xFF5F6368);
 
@@ -71,8 +77,12 @@ class _GoogleCalendarButtonState extends State<GoogleCalendarButton>
     final auth = context.read<AuthProvider>();
     final l10n = AppLocalizations.of(context)!;
 
-    if (auth.token == null) {
-      _showMessage(l10n.googleCalendarError, isError: true);
+    if (auth.token == null || auth.token!.trim().isEmpty) {
+      await SessionGuard.handleUnauthorized(
+        context,
+        customMessage:
+            'Tu sesión fue cerrada. Inicia sesión para conectar Google Calendar.',
+      );
       return;
     }
     if (_isConnecting) return;
@@ -85,26 +95,46 @@ class _GoogleCalendarButtonState extends State<GoogleCalendarButton>
   }
 
   Future<void> _connectViaBrowser(String token, AppLocalizations l10n) async {
-    final authUrl = await GoogleCalendarService.instance.requestAuthUrl(token);
+    final result =
+        await GoogleCalendarService.instance.requestAuthUrlDetailed(token);
     if (!mounted) return;
 
-    if (authUrl == null) {
+    if (result.isUnauthorized) {
       setState(() => _isConnecting = false);
-      _showMessage(l10n.googleCalendarError, isError: true);
+      await SessionGuard.handleUnauthorized(
+        context,
+        customMessage:
+            'Tu sesión fue cerrada. Inicia sesión para conectar Google Calendar.',
+      );
       return;
     }
 
-    final opened = await GoogleCalendarService.instance.openAuthUrl(authUrl);
+    if (!result.isSuccess) {
+      setState(() => _isConnecting = false);
+      _showMessage(
+        result.isNetworkError
+            ? 'Sin conexión a internet. Verifica tu red e intenta de nuevo.'
+            : l10n.googleCalendarError,
+        isError: true,
+      );
+      return;
+    }
+
+    final opened =
+        await GoogleCalendarService.instance.openAuthUrl(result.authUrl!);
     if (!mounted) return;
 
     setState(() => _isConnecting = false);
 
     if (!opened) {
-      _showMessage(l10n.googleCalendarError, isError: true);
+      _showMessage(
+        'No se pudo abrir el navegador para autorizar Google Calendar.',
+        isError: true,
+      );
       return;
     }
 
-    _showMessage(l10n.googleCalendarBrowserHint);
+    _showMessage(l10n.googleCalendarBrowserHint, isWarning: true);
   }
 
   Future<void> _disconnect() async {
@@ -122,18 +152,19 @@ class _GoogleCalendarButtonState extends State<GoogleCalendarButton>
     );
   }
 
-  void _showMessage(String message, {bool isError = false}) {
+  void _showMessage(
+    String message, {
+    bool isError = false,
+    bool isWarning = false,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: isError ? _googleRed : _googleGreen,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+    CustomToast.show(
+      context,
+      message,
+      isSuccess: !isError && !isWarning,
+      isWarning: isWarning,
+      duration: const Duration(seconds: 4),
+    );
   }
 
   @override
@@ -144,6 +175,15 @@ class _GoogleCalendarButtonState extends State<GoogleCalendarButton>
 
     final connected = auth.calendarConnected;
     final calendarName = auth.calendarEmail;
+
+    if (widget.actionOnly) {
+      return SizedBox(
+        width: double.infinity,
+        child: connected
+            ? _buildDisconnectButton(l10n)
+            : _buildGoogleButton(l10n),
+      );
+    }
 
     final cardColor = connected
         ? (isDark ? const Color(0xFF10251A) : const Color(0xFFF1F8F4))
@@ -263,12 +303,12 @@ class _GoogleCalendarButtonState extends State<GoogleCalendarButton>
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      l10n.googleCalendarConnectButton,
+                      widget.buttonLabel ?? l10n.googleCalendarConnectButton,
                       style: const TextStyle(
                         fontFamily: 'outfit',
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF3C4043),
+                        color: Color(0xFF023047),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

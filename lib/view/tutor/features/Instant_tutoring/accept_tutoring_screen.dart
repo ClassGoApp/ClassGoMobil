@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
+import 'package:flutter_projects/services/session_guard.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/tutor/features/Instant_tutoring/model/tutor.dart';
 import 'package:flutter_projects/view/tutor/features/home/providers/tutor_home_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AcceptTutoringScreen extends StatefulWidget {
   final data_tutor;
@@ -94,9 +96,14 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
     });
 
     try {
-      // 1. Obtener el token de autenticación del usuario
+      // 1. Obtener el token de autenticación del usuario (con respaldo directo a
+      // SharedPreferences si la app abrió en frío desde una notificación push)
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final tokenAuth = (authProvider.token ?? '').trim();
+      String tokenAuth = (authProvider.token ?? '').trim();
+      if (tokenAuth.isEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        tokenAuth = (prefs.getString('token') ?? '').trim();
+      }
 
       // 2. Extraer el accept_token de la data
       debugPrint(
@@ -128,14 +135,20 @@ class _AcceptTutoringScreenState extends State<AcceptTutoringScreen>
       if (mounted) {
         final raw = e.toString().replaceFirst('Exception: ', '');
         final lower = raw.toLowerCase();
-        final friendlyMessage = (lower.contains('unauthenticated') ||
-                lower.contains('401') ||
-                lower.contains('sesión expiró'))
-            ? 'Tu sesión expiró. Cierra sesión y vuelve a iniciar sesión.'
-            : raw;
+        final isUnauthorized = lower.contains('unauthenticated') ||
+            lower.contains('401') ||
+            lower.contains('sesión expiró');
+        if (isUnauthorized) {
+          await SessionGuard.handleUnauthorized(
+            context,
+            customMessage:
+                'Tu sesión fue cerrada. Inicia sesión nuevamente para aceptar la tutoría.',
+          );
+          return;
+        }
         CustomToast.show(
           context,
-          friendlyMessage,
+          raw,
           isSuccess: false,
           duration: const Duration(seconds: 4),
         );

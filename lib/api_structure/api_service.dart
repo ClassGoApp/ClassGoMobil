@@ -270,6 +270,80 @@ Future<Map<String, dynamic>> forgetPassword(String email) async {
   }
 }
 
+/// Historia 5: Envía código de 6 dígitos para restablecer contraseña dentro de la app.
+Future<Map<String, dynamic>> sendPasswordResetCode(String email) async {
+  final uri = Uri.parse('$baseUrl/password/send-code');
+  final response = await http
+      .post(
+        uri,
+        headers: const {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: json.encode({'email': email.trim()}),
+      )
+      .timeout(const Duration(seconds: 20));
+
+  final decoded = response.body.isNotEmpty ? json.decode(response.body) : {};
+  final map = decoded is Map<String, dynamic>
+      ? decoded
+      : <String, dynamic>{'message': 'Error inesperado'};
+
+  if (response.statusCode == 200 && map['success'] == true) {
+    return map;
+  }
+
+  if (response.statusCode == 429) {
+    throw Exception('Demasiados intentos. Espera un minuto antes de reenviar.');
+  }
+
+  throw Exception(
+    map['message']?.toString() ?? 'No se pudo enviar el código de verificación.',
+  );
+}
+
+/// Historia 5: Restablece la contraseña usando el código de 6 dígitos dentro de la app.
+Future<Map<String, dynamic>> resetPasswordWithCode({
+  required String email,
+  required String code,
+  required String password,
+  required String passwordConfirmation,
+}) async {
+  final uri = Uri.parse('$baseUrl/password/reset-with-code');
+  final response = await http
+      .post(
+        uri,
+        headers: const {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: json.encode({
+          'email': email.trim(),
+          'code': code.trim(),
+          'password': password,
+          'password_confirmation': passwordConfirmation,
+        }),
+      )
+      .timeout(const Duration(seconds: 20));
+
+  final decoded = response.body.isNotEmpty ? json.decode(response.body) : {};
+  final map = decoded is Map<String, dynamic>
+      ? decoded
+      : <String, dynamic>{'message': 'Error inesperado'};
+
+  if (response.statusCode == 200 && map['success'] == true) {
+    return map;
+  }
+
+  if (response.statusCode == 429) {
+    throw Exception('Demasiados intentos. Espera un momento e intenta de nuevo.');
+  }
+
+  throw Exception(
+    map['message']?.toString() ?? 'No se pudo actualizar la contraseña.',
+  );
+}
+
 Future<Map<String, dynamic>> verifyEmail(String id, String hash) async {
   try {
     final response = await http.get(

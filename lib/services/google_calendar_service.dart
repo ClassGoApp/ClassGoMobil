@@ -1,8 +1,26 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_projects/api_structure/api_service.dart' show baseUrl;
+import 'package:flutter_projects/main.dart' show navigatorKey;
+import 'package:flutter_projects/services/session_guard.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+
+class GoogleCalendarAuthUrlResult {
+  final String? authUrl;
+  final int statusCode;
+  final bool isNetworkError;
+
+  const GoogleCalendarAuthUrlResult({
+    this.authUrl,
+    this.statusCode = 0,
+    this.isNetworkError = false,
+  });
+
+  bool get isSuccess => authUrl != null && authUrl!.isNotEmpty;
+  bool get isUnauthorized => SessionGuard.shouldForceRelogin(statusCode);
+}
 
 /// Conexión de Google Calendar del usuario autenticado.
 ///
@@ -93,13 +111,9 @@ class GoogleCalendarService {
         'Accept': 'application/json',
       };
 
-  /// Pide al backend la URL de autorización de Google.
-  ///
-  /// El backend la construye con el cliente web que también usa la web
-  /// (project 695), así ambos flujos comparten la misma conexión.
-  ///
-  /// Devuelve `null` si el backend no pudo generarla.
-  Future<String?> requestAuthUrl(String token) async {
+  /// Pide al backend la URL de autorización diferenciando 401 (sesión), red y error del servidor.
+  Future<GoogleCalendarAuthUrlResult> requestAuthUrlDetailed(
+      String token) async {
     try {
       final response = await http
           .get(
@@ -108,17 +122,32 @@ class GoogleCalendarService {
           )
           .timeout(_timeout);
 
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        return GoogleCalendarAuthUrlResult(statusCode: response.statusCode);
+      }
 
       final body = jsonDecode(response.body);
       if (body is Map && body['success'] == true) {
         final url = body['auth_url'];
-        if (url is String && url.isNotEmpty) return url;
+        if (url is String && url.isNotEmpty) {
+          return GoogleCalendarAuthUrlResult(
+            authUrl: url,
+            statusCode: 200,
+          );
+        }
       }
-      return null;
+      return GoogleCalendarAuthUrlResult(statusCode: response.statusCode);
+    } on SocketException {
+      return const GoogleCalendarAuthUrlResult(isNetworkError: true);
     } catch (_) {
-      return null;
+      return const GoogleCalendarAuthUrlResult(isNetworkError: true);
     }
+  }
+
+  /// Pide al backend la URL de autorización de Google (compatibilidad).
+  Future<String?> requestAuthUrl(String token) async {
+    final res = await requestAuthUrlDetailed(token);
+    return res.authUrl;
   }
 
   /// Abre la URL de consentimiento de Google en el navegador del sistema.
@@ -145,6 +174,11 @@ class GoogleCalendarService {
             headers: _headers(token),
           )
           .timeout(_timeout);
+
+      if (SessionGuard.shouldForceRelogin(response.statusCode)) {
+        await SessionGuard.handleUnauthorized(navigatorKey.currentContext);
+        return null;
+      }
 
       if (response.statusCode != 200) return null;
 

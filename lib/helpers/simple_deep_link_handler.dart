@@ -1,12 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter_projects/l10n/app_localizations.dart';
+import 'package:flutter_projects/base_components/custom_snack_bar.dart';
 import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/view/auth/email_verification_screen.dart';
 import 'package:flutter_projects/view/auth/login_screen.dart';
 import 'package:provider/provider.dart';
 
 class SimpleDeepLinkHandler {
+  /// Resuelve mensaje y severidad exactos del deep link de Google Calendar (testeable con flutter test).
+  static ({String message, bool isSuccess, bool isWarning})
+      resolveCalendarFeedback({
+    required bool connected,
+    String? calendarEmail,
+    String? cancelled,
+    String? errorCode,
+  }) {
+    if (connected) {
+      final email = calendarEmail?.trim();
+      return (
+        message: (email != null && email.isNotEmpty)
+            ? 'Google Calendar conectado ($email)'
+            : 'Google Calendar conectado correctamente',
+        isSuccess: true,
+        isWarning: false,
+      );
+    }
+
+    final isCancelled = cancelled?.toLowerCase() == 'true' ||
+        errorCode?.toLowerCase() == 'access_denied';
+    if (isCancelled) {
+      return (
+        message: 'Conexión cancelada. Puedes conectar tu calendario cuando quieras.',
+        isSuccess: false,
+        isWarning: true,
+      );
+    }
+
+    if (errorCode == 'no_refresh_token') {
+      return (
+        message:
+            'Google no autorizó el acceso permanente. Acepta los permisos e intenta de nuevo.',
+        isSuccess: false,
+        isWarning: false,
+      );
+    }
+
+    return (
+      message:
+          'No se pudo conectar Google Calendar. Intenta nuevamente en unos momentos.',
+      isSuccess: false,
+      isWarning: false,
+    );
+  }
   /// Maneja los deep links de verificación de forma simple
   static Future<void> handleVerificationLink(
       BuildContext context, String link) async {
@@ -47,25 +92,20 @@ class SimpleDeepLinkHandler {
         await auth.refreshCalendarStatus(force: true);
 
         if (context.mounted) {
-          final l10n = AppLocalizations.of(context);
-          final connected = auth.calendarConnected;
+          final feedback = resolveCalendarFeedback(
+            connected: auth.calendarConnected,
+            calendarEmail: auth.calendarEmail,
+            cancelled: uri.queryParameters['cancelled'],
+            errorCode: uri.queryParameters['error'],
+          );
 
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(
-                content: Text(
-                  connected
-                      ? (l10n?.googleCalendarConnected ??
-                          'Google Calendar conectado')
-                      : (l10n?.googleCalendarError ??
-                          'No se pudo conectar con Google Calendar'),
-                ),
-                backgroundColor:
-                    connected ? const Color(0xFF34A853) : const Color(0xFFEA4335),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
+          CustomToast.show(
+            context,
+            feedback.message,
+            isSuccess: feedback.isSuccess,
+            isWarning: feedback.isWarning,
+            duration: const Duration(seconds: 4),
+          );
         }
         return;
       }

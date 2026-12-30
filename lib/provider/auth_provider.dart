@@ -13,6 +13,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_projects/services/notification_topic_service.dart';
 import 'package:flutter_projects/services/google_calendar_service.dart';
+import 'package:flutter_projects/services/session_guard.dart';
 
 class AuthProvider with ChangeNotifier {
   String? _token;
@@ -218,9 +219,10 @@ class AuthProvider with ChangeNotifier {
           });
         }
 
-        // Resincronizar token FCM + listener onTokenRefresh al reabrir sesión existente
+        // Resincronizar token FCM + validar en segundo plano que la sesión siga activa (solo cierra ante 401 real)
         if (_token != null && _token!.isNotEmpty) {
           _syncFcmToken();
+          unawaited(SessionGuard.verifySessionInBackground(_token!));
         }
       }
     } else {
@@ -922,6 +924,41 @@ class AuthProvider with ChangeNotifier {
 
     // 2. Ejecutar limpieza pesada en segundo plano SIN esperar el resultado
     _performBackgroundCleanup(tokenToUse);
+  }
+
+  /// Limpia la sesión local cuando el servidor confirmó un 401 real (token revocado),
+  /// sin disparar llamadas HTTP de logout/disconnectGoogle que volverían a dar 401.
+  Future<void> expireSessionLocally() async {
+    _token = null;
+    _userData = null;
+    _identityVerificationStatus = null;
+    _calendarConnected = false;
+    _calendarNeedsReconnect = false;
+    _calendarEmail = null;
+    _calendarId = null;
+    _calendarStatusFetchedAt = null;
+    _educationList.clear();
+    _experienceList.clear();
+    _certificateList.clear();
+    notifyListeners();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await Future.wait([
+        prefs.remove('token'),
+        prefs.remove('userData'),
+        prefs.remove('educationList'),
+        prefs.remove('experienceList'),
+        prefs.remove('certificateList'),
+        prefs.remove('identityVerificationStatus'),
+        prefs.remove('calendarConnected'),
+        prefs.remove('calendarNeedsReconnect'),
+        prefs.remove('calendarEmail'),
+        prefs.remove('calendarId'),
+      ]);
+    } catch (e) {
+      print('ERROR - expireSessionLocally prefs cleanup: $e');
+    }
   }
 
   Future<void> markTermsAsAccepted() async {

@@ -1,9 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_projects/helpers/simple_deep_link_handler.dart';
 import 'package:flutter_projects/services/app_update_service.dart';
 import 'package:flutter_projects/services/google_calendar_service.dart';
 import 'package:flutter_projects/services/notification_topic_service.dart';
+import 'package:flutter_projects/services/session_guard.dart';
+import 'package:flutter_projects/view/auth/reset_password_screen.dart';
 import 'package:flutter_projects/view/student/reservations/services/reservations_service.dart';
 
 void main() {
@@ -129,6 +132,62 @@ void main() {
         ),
         AppUpdateMode.immediate,
       );
+    });
+  });
+
+  group('SessionGuard.shouldForceRelogin (Historia 1)', () {
+    test('forces relogin strictly on 401 and ignores offline/500/403', () {
+      expect(SessionGuard.shouldForceRelogin(401), isTrue);
+      expect(SessionGuard.shouldForceRelogin(200), isFalse);
+      expect(SessionGuard.shouldForceRelogin(403), isFalse);
+      expect(SessionGuard.shouldForceRelogin(422), isFalse);
+      expect(SessionGuard.shouldForceRelogin(500), isFalse);
+      expect(SessionGuard.shouldForceRelogin(0), isFalse);
+    });
+  });
+
+  group('SimpleDeepLinkHandler.resolveCalendarFeedback (Historia 2)', () {
+    test('distinguishes connected, cancelled, no_refresh_token and error', () {
+      final ok = SimpleDeepLinkHandler.resolveCalendarFeedback(
+        connected: true,
+        calendarEmail: 'gabriel@gmail.com',
+      );
+      expect(ok.isSuccess, isTrue);
+      expect(ok.message, contains('gabriel@gmail.com'));
+
+      final cancelled = SimpleDeepLinkHandler.resolveCalendarFeedback(
+        connected: false,
+        cancelled: 'true',
+        errorCode: 'access_denied',
+      );
+      expect(cancelled.isSuccess, isFalse);
+      expect(cancelled.isWarning, isTrue);
+      expect(cancelled.message, contains('cancelada'));
+
+      final noRefresh = SimpleDeepLinkHandler.resolveCalendarFeedback(
+        connected: false,
+        errorCode: 'no_refresh_token',
+      );
+      expect(noRefresh.isSuccess, isFalse);
+      expect(noRefresh.isWarning, isFalse);
+      expect(noRefresh.message, contains('permanente'));
+
+      final genericErr = SimpleDeepLinkHandler.resolveCalendarFeedback(
+        connected: false,
+        errorCode: 'token_error',
+      );
+      expect(genericErr.isSuccess, isFalse);
+      expect(genericErr.isWarning, isFalse);
+    });
+  });
+
+  group('ResetPassword in-app validation (Historia 5)', () {
+    test('validates emails and 6-digit OTP reset codes strictly', () {
+      expect(ResetPassword.isValidEmail('diego@classgo.com'), isTrue);
+      expect(ResetPassword.isValidEmail('correo_invalido'), isFalse);
+      expect(ResetPassword.isValidResetCode('482913'), isTrue);
+      expect(ResetPassword.isValidResetCode('12345'), isFalse);
+      expect(ResetPassword.isValidResetCode('12ab56'), isFalse);
     });
   });
 

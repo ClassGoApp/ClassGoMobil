@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/base_components/custom_snack_bar.dart';
+import 'package:flutter_projects/provider/auth_provider.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:flutter_projects/view/student/dashboard_student.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Asegúrate de importar tu modelo
@@ -198,7 +200,75 @@ class BookingSuccessScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 20),
+
+                  // Micro-aviso del correo registrado para auto-ingreso a Google Meet sin pedir acceso
+                  Builder(
+                    builder: (ctx) {
+                      final auth = Provider.of<AuthProvider>(ctx, listen: false);
+                      final userEmail = (auth.userData?['user']?['email'] ??
+                              auth.email ??
+                              '')
+                          .toString()
+                          .trim();
+                      if (userEmail.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8F6FA),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppColors.brandCyan.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 1),
+                              child: Icon(
+                                Icons.mark_email_read_outlined,
+                                size: 18,
+                                color: AppColors.primaryColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  style: const TextStyle(
+                                    fontFamily: _kFontFamily,
+                                    fontSize: 12.5,
+                                    color: AppColors.primaryColor,
+                                    height: 1.35,
+                                  ),
+                                  children: [
+                                    const TextSpan(
+                                      text: 'Entra a Meet con ',
+                                    ),
+                                    TextSpan(
+                                      text: userEmail,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const TextSpan(
+                                      text: ' para ingresar directo sin pedir acceso.',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
 
                   // 4. BOTONES DE ACCIÓN
                   SizedBox(

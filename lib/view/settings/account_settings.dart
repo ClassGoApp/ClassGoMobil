@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_projects/api_structure/api_service.dart';
 import 'package:flutter_projects/base_components/custom_snack_bar.dart';
-import 'package:flutter_projects/base_components/textfield.dart';
+import 'package:flutter_projects/l10n/app_localizations.dart';
+import 'package:flutter_projects/provider/auth_provider.dart';
+import 'package:flutter_projects/services/session_guard.dart';
 import 'package:flutter_projects/styles/app_styles.dart';
 import 'package:provider/provider.dart';
-import 'package:flutter_projects/l10n/app_localizations.dart';
 
-import '../../provider/auth_provider.dart';
-
+/// Cambio de contraseña autenticado 100% dentro de la app (Historia 5).
+/// Armonizado con la identidad ClassGo Navy `#023047` + Outfit / Manrope.
 class AccountSettings extends StatefulWidget {
+  const AccountSettings({super.key});
+
   @override
-  _AccountSettingsState createState() => _AccountSettingsState();
+  State<AccountSettings> createState() => _AccountSettingsState();
 }
 
 class _AccountSettingsState extends State<AccountSettings> {
@@ -18,272 +21,314 @@ class _AccountSettingsState extends State<AccountSettings> {
   final TextEditingController _confirmPasswordController =
       TextEditingController();
 
-  final FocusNode _passwordFocusNode = FocusNode();
-  final FocusNode _confirmPasswordFocusNode = FocusNode();
-
-  bool _isPasswordValid = true;
-  bool _isConfirmPasswordValid = true;
-  String _passwordErrorMessage = '';
-  String _confirmPasswordErrorMessage = '';
-
-  late double screenWidth;
-  late double screenHeight;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
   bool _isLoading = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _passwordController.addListener(_validatePassword);
-    _confirmPasswordController.addListener(_validateConfirmPassword);
-  }
+  String? _passwordError;
+  String? _confirmError;
 
   @override
   void dispose() {
     _passwordController.dispose();
     _confirmPasswordController.dispose();
-    _passwordFocusNode.dispose();
-    _confirmPasswordFocusNode.dispose();
     super.dispose();
   }
 
-  void showCustomToast(BuildContext context, String message, bool isSuccess) {
-    final overlayEntry = OverlayEntry(
-      builder: (context) => Positioned(
-        top: 1.0,
-        left: 16.0,
-        right: 16.0,
-        child: CustomToast(
-          message: message,
-          isSuccess: isSuccess,
+  Future<void> _updatePassword() async {
+    final l10n = AppLocalizations.of(context)!;
+    final pass = _passwordController.text;
+    final confirm = _confirmPasswordController.text;
+
+    String? passErr;
+    String? confirmErr;
+
+    if (pass.isEmpty) {
+      passErr = l10n.passwordRequired;
+    } else if (pass.length < 8) {
+      passErr = l10n.passwordLengthError;
+    }
+
+    if (confirm.isEmpty) {
+      confirmErr = l10n.confirmPasswordRequired;
+    } else if (pass != confirm) {
+      confirmErr = l10n.passwordMismatch;
+    }
+
+    setState(() {
+      _passwordError = passErr;
+      _confirmError = confirmErr;
+    });
+
+    if (passErr != null || confirmErr != null) {
+      return;
+    }
+
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final token = authProvider.token;
+    final userId = authProvider.userId;
+
+    if (token == null || token.isEmpty || userId == null) {
+      await SessionGuard.handleUnauthorized(context);
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final responseData = await updatePassword(
+        {'password': pass, 'confirm': confirm},
+        token,
+        userId,
+      );
+
+      if (!mounted) return;
+      final status = responseData['status'];
+
+      if (status == 401) {
+        setState(() => _isLoading = false);
+        await SessionGuard.handleUnauthorized(context);
+        return;
+      }
+
+      if (status == 200) {
+        _passwordController.clear();
+        _confirmPasswordController.clear();
+        CustomToast.show(
+          context,
+          responseData['message']?.toString() ??
+              'Contraseña actualizada correctamente.',
+          isSuccess: true,
+          duration: const Duration(seconds: 4),
+        );
+      } else {
+        CustomToast.show(
+          context,
+          responseData['message']?.toString() ??
+              'No se pudo actualizar la contraseña.',
+          isSuccess: false,
+          duration: const Duration(seconds: 4),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      CustomToast.show(
+        context,
+        l10n.passwordUpdateError(
+          error.toString().replaceFirst('Exception: ', ''),
+        ),
+        isSuccess: false,
+        duration: const Duration(seconds: 4),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  InputDecoration _fieldDecoration({
+    required String hint,
+    required IconData icon,
+    required bool obscure,
+    required VoidCallback onToggleObscure,
+    bool hasError = false,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.white,
+      prefixIcon: Icon(icon, size: 20, color: AppColors.primaryColor),
+      suffixIcon: IconButton(
+        icon: Icon(
+          obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          size: 20,
+          color: const Color(0xFF5D7084),
+        ),
+        onPressed: onToggleObscure,
+      ),
+      hintStyle: const TextStyle(
+        fontFamily: 'Manrope',
+        fontSize: 14.5,
+        color: Color(0xFF7B8C9C),
+        fontWeight: FontWeight.w500,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: hasError
+            ? const BorderSide(color: AppColors.redColor, width: 1.5)
+            : BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(
+          color: hasError ? AppColors.redColor : AppColors.brandCyan,
+          width: 2,
         ),
       ),
     );
-
-    Overlay.of(context).insert(overlayEntry);
-    Future.delayed(const Duration(seconds: 1), () {
-      overlayEntry.remove();
-    });
   }
 
-  void _validatePassword() {
-    final l10n = AppLocalizations.of(context)!;
-    setState(() {
-      if (_passwordController.text.isEmpty) {
-        _passwordErrorMessage = l10n.passwordRequired;
-        _isPasswordValid = false;
-      } else if (_passwordController.text.length < 8) {
-        _passwordErrorMessage = l10n.passwordLengthError;
-        _isPasswordValid = false;
-      } else {
-        _passwordErrorMessage = '';
-        _isPasswordValid = true;
-      }
-    });
-  }
-
-  void _validateConfirmPassword() {
-    final l10n = AppLocalizations.of(context)!;
-    setState(() {
-      if (_confirmPasswordController.text.isEmpty) {
-        _confirmPasswordErrorMessage = l10n.confirmPasswordRequired;
-        _isConfirmPasswordValid = false;
-      } else if (_passwordController.text != _confirmPasswordController.text) {
-        _confirmPasswordErrorMessage = l10n.passwordMismatch;
-        _isConfirmPasswordValid = false;
-      } else {
-        _confirmPasswordErrorMessage = '';
-        _isConfirmPasswordValid = true;
-      }
-    });
-  }
-
-  void _updatePassword() async {
-    final l10n = AppLocalizations.of(context)!;
-    _validatePassword();
-    _validateConfirmPassword();
-
-    if (_isPasswordValid && _isConfirmPasswordValid) {
-      setState(() {
-        _isLoading = true;
-      });
-
-      Map<String, dynamic> userData = {
-        "password": _passwordController.text,
-        "confirm": _confirmPasswordController.text,
-      };
-
-      try {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final token = authProvider.token;
-        final userId = authProvider.userId;
-
-        final responseData = await updatePassword(userData, token!, userId!);
-
-        setState(() {
-          _isLoading = false;
-        });
-
-        if (responseData['status'] == 200) {
-          showCustomToast(context, responseData['message'], true);
-
-          _passwordController.clear();
-          _confirmPasswordController.clear();
-        } else {
-          showCustomToast(context, responseData['message'], false);
-        }
-      } catch (error) {
-        showCustomToast(
-            context, l10n.passwordUpdateError(error.toString()), false);
-      } finally {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
+  Widget _fieldError(String? error) {
+    if (error == null || error.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, left: 4),
+      child: Text(
+        error,
+        style: const TextStyle(
+          fontFamily: 'Manrope',
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFFFFB4AB),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    screenWidth = MediaQuery.of(context).size.width;
-    screenHeight = MediaQuery.of(context).size.height;
 
-    return Scaffold(
-      backgroundColor: AppColors.primaryGreen,
-      appBar: PreferredSize(
-        preferredSize: Size.fromHeight(70.0),
-        child: Container(
-          color: AppColors.primaryGreen,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 10.0),
-            child: AppBar(
-              backgroundColor: AppColors.primaryGreen,
-              forceMaterialTransparency: true,
-              elevation: 0,
-              titleSpacing: 0,
-              title: Text(
-                l10n.passwordSettings,
-                textAlign: TextAlign.start,
-                style: TextStyle(
-                  color: AppColors.whiteColor,
-                  fontSize: FontSize.scale(context, 20),
-                  fontFamily: 'SF-Pro-Text',
-                  fontWeight: FontWeight.w600,
-                  fontStyle: FontStyle.normal,
-                ),
-              ),
-              leading: Padding(
-                padding: const EdgeInsets.only(top: 3.0),
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  icon: Icon(Icons.arrow_back_ios,
-                      size: 20, color: AppColors.whiteColor),
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                  },
-                ),
-              ),
-              centerTitle: false,
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: AppColors.primaryGreen,
+        appBar: AppBar(
+          backgroundColor: AppColors.primaryGreen,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          leading: IconButton(
+            icon: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 20,
+              color: Colors.white,
+            ),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          title: Text(
+            l10n.passwordSettings,
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
             ),
           ),
         ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              SizedBox(
-                height: 10,
-              ),
-              Container(
-                padding: EdgeInsets.all(16.0),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       l10n.changePassword,
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Usa al menos 8 caracteres. Por seguridad, al guardar se cerrarán las sesiones en otros dispositivos.',
                       style: TextStyle(
-                        color: AppColors.whiteColor,
-                        fontSize: FontSize.scale(context, 16),
-                        fontFamily: 'SF-Pro-Text',
-                        fontWeight: FontWeight.w500,
-                        fontStyle: FontStyle.normal,
+                        fontFamily: 'Manrope',
+                        fontSize: 13.5,
+                        color: Colors.white.withValues(alpha: 0.8),
+                        height: 1.45,
                       ),
                     ),
-                    SizedBox(height: 15),
-                    CustomTextField(
-                      hint: l10n.newPassword,
-                      obscureText: true,
+                    const SizedBox(height: 24),
+                    TextField(
                       controller: _passwordController,
-                      focusNode: _passwordFocusNode,
-                      hasError: !_isPasswordValid,
-                    ),
-                    if (_passwordErrorMessage.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8.0),
-                        child: Text(
-                          _passwordErrorMessage,
-                          style: TextStyle(color: Colors.red),
-                        ),
+                      obscureText: _obscurePassword,
+                      style: const TextStyle(
+                        fontFamily: 'Manrope',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryColor,
                       ),
-                    SizedBox(height: 15),
-                    CustomTextField(
-                      hint: l10n.confirmPassword,
-                      obscureText: true,
+                      decoration: _fieldDecoration(
+                        hint: l10n.newPassword,
+                        icon: Icons.lock_outline_rounded,
+                        obscure: _obscurePassword,
+                        hasError: _passwordError != null,
+                        onToggleObscure: () => setState(
+                            () => _obscurePassword = !_obscurePassword),
+                      ),
+                    ),
+                    _fieldError(_passwordError),
+                    const SizedBox(height: 14),
+                    TextField(
                       controller: _confirmPasswordController,
-                      focusNode: _confirmPasswordFocusNode,
-                      hasError: !_isConfirmPasswordValid,
+                      obscureText: _obscureConfirm,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _isLoading ? null : _updatePassword(),
+                      style: const TextStyle(
+                        fontFamily: 'Manrope',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryColor,
+                      ),
+                      decoration: _fieldDecoration(
+                        hint: l10n.confirmPassword,
+                        icon: Icons.verified_user_outlined,
+                        obscure: _obscureConfirm,
+                        hasError: _confirmError != null,
+                        onToggleObscure: () =>
+                            setState(() => _obscureConfirm = !_obscureConfirm),
+                      ),
                     ),
-                    if (_confirmPasswordErrorMessage.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8.0),
-                        child: Text(
-                          _confirmPasswordErrorMessage,
-                          style: TextStyle(color: Colors.red),
-                        ),
-                      ),
-                    SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: _isLoading ? null : _updatePassword,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.lightBlueColor,
-                        minimumSize: Size(double.infinity, 50),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10.0),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            l10n.update,
-                            textScaler: TextScaler.noScaling,
-                            style: TextStyle(
-                              fontSize: FontSize.scale(context, 16),
-                              color: AppColors.whiteColor,
-                              fontFamily: 'SF-Pro-Text',
-                              fontWeight: FontWeight.w500,
-                              fontStyle: FontStyle.normal,
-                            ),
+                    _fieldError(_confirmError),
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: _isLoading ? null : _updatePassword,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.brandCyan,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor:
+                              AppColors.brandCyan.withValues(alpha: 0.6),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          if (_isLoading) SizedBox(width: 10),
-                          if (_isLoading)
-                            SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: AppColors.whiteColor,
-                                strokeWidth: 2.0,
+                        ),
+                        child: _isLoading
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2.4,
+                                ),
+                              )
+                            : Text(
+                                l10n.update,
+                                style: const TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                        ],
                       ),
                     ),
-                    SizedBox(height: 20),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

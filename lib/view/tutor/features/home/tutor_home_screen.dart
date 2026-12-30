@@ -88,17 +88,32 @@ class _TutorHomeScreenState extends State<TutorHomeScreen>
 
   Widget _buildGoogleCalendarAlertCard(
       BuildContext context, bool needsReconnect) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor =
+        isDark ? const Color(0xFF262015) : const Color(0xFFFFF8E7);
+    final borderColor =
+        isDark ? const Color(0xFF6B5324) : const Color(0xFFE9C97B);
+    final titleColor = isDark ? const Color(0xFFFFF5DC) : AppColors.primaryColor;
+    final bodyColor = isDark ? const Color(0xFFE5D4B3) : const Color(0xFF5C4315);
+    final pillBg = needsReconnect
+        ? AppColors.brandOrange.withValues(alpha: isDark ? 0.25 : 0.14)
+        : const Color(0xFFB45309).withValues(alpha: isDark ? 0.25 : 0.11);
+    final pillText = needsReconnect
+        ? (isDark ? const Color(0xFFFFB74D) : const Color(0xFFC2410C))
+        : (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E));
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7),
+        color: bgColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+        border: Border.all(color: borderColor, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFF59E0B).withOpacity(0.18),
-            blurRadius: 12,
+            color: (isDark ? Colors.black : const Color(0xFF92400E))
+                .withValues(alpha: isDark ? 0.28 : 0.08),
+            blurRadius: 14,
             offset: const Offset(0, 6),
           ),
         ],
@@ -108,37 +123,90 @@ class _TutorHomeScreenState extends State<TutorHomeScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Icon(Icons.event_busy_rounded,
-                  color: Color(0xFFB45309), size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  needsReconnect
-                      ? 'Tu Google Calendar caducó'
-                      : 'Conecta tu Google Calendar',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF92400E),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF332A1B) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: borderColor.withValues(alpha: 0.7),
                   ),
+                ),
+                child: Icon(
+                  needsReconnect
+                      ? Icons.sync_problem_rounded
+                      : Icons.calendar_month_rounded,
+                  color: needsReconnect
+                      ? AppColors.brandOrange
+                      : AppColors.brandCyan,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      needsReconnect
+                          ? 'Reconecta tu Google Calendar'
+                          : 'Conecta tu Google Calendar',
+                      style: TextStyle(
+                        fontFamily: 'outfit',
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: titleColor,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pillBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        needsReconnect ? 'Reconexión necesaria' : 'Sin conectar',
+                        style: TextStyle(
+                          fontFamily: 'manrope',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: pillText,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           Text(
             needsReconnect
-                ? 'Reconéctalo para crear tus propias salas de Meet y poder activar tu disponibilidad.'
-                : 'Es obligatorio para ser anfitrión en Google Meet y activar tu disponibilidad.',
-            style: const TextStyle(
+                ? 'Tu permiso anterior caducó. Reconéctalo para crear tus salas de Google Meet como anfitrión.'
+                : 'Conéctalo para crear automáticamente tus salas de Google Meet y entrar como anfitrión.',
+            style: TextStyle(
+              fontFamily: 'manrope',
               fontSize: 13,
-              color: Color(0xFF78350F),
-              height: 1.3,
+              color: bodyColor,
+              height: 1.4,
             ),
           ),
-          const SizedBox(height: 10),
-          const GoogleCalendarButton(compact: true, autoRefresh: false),
+          const SizedBox(height: 14),
+          GoogleCalendarButton(
+            actionOnly: true,
+            autoRefresh: false,
+            buttonLabel: needsReconnect
+                ? 'Reconectar con Google'
+                : 'Conectar con Google',
+          ),
         ],
       ),
     );
@@ -405,6 +473,10 @@ class _ActionCarouselSectionState extends State<_ActionCarouselSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.alerts.length == 1) {
+      return widget.alerts.first;
+    }
+
     final bool showIndicators = widget.alerts.length > 1;
     final bool isTablet = MediaQuery.of(context).size.width >= 600;
 

@@ -858,6 +858,51 @@ class _DashboardStudentState extends State<DashboardStudent>
                       ),
                     ],
                   ),
+                  Builder(
+                    builder: (ctx) {
+                      final auth = Provider.of<AuthProvider>(ctx, listen: false);
+                      final userEmail = (auth.userData?['user']?['email'] ??
+                              auth.email ??
+                              '')
+                          .toString()
+                          .trim();
+                      if (userEmail.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.alternate_email_rounded,
+                              size: 14,
+                              color: Colors.white70,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Usa $userEmail para entrar directo sin pedir acceso',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
