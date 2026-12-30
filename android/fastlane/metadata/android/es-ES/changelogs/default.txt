@@ -1,5 +1,4 @@
-• Ahora recibes tus avisos y alertas de clases al instante, incluso cuando la app está cerrada.
-• Mejoramos las tutorías directas: coordina tus horarios con tu tutor de forma más rápida y clara.
-• Evitamos choques de horarios para que nunca reserves dos clases a la misma hora.
-• Navegación más cómoda y segura después de confirmar tu pago.
-• Mejoras de velocidad y estabilidad para una mejor experiencia en tus clases.
+• Tu sesión ahora se mantiene activa sin cerrarse inesperadamente.
+• Mejoramos la conexión con Google Calendar y el acceso directo a tus clases en Google Meet.
+• Ahora puedes restablecer y cambiar tu contraseña directamente desde la app.
+• Corrección de errores en tutorías y mejoras generales de estabilidad.

@@ -1,5 +1,4 @@
-• Get instant class alerts and reminders, even when the app is closed.
-• Smoother 1-on-1 direct tutoring to coordinate schedules quickly with your tutor.
-• Automatic schedule conflict alerts so you never double-book a class.
-• Safer, smoother navigation right after confirming your payment.
-• General speed and stability improvements for a better learning experience.
+• Your session now stays active without unexpected logouts.
+• Improved Google Calendar connection and smoother access to your Google Meet classes.
+• You can now reset and change your password directly inside the app.
+• Tutoring bug fixes and general stability improvements.
